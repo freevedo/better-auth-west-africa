@@ -30,7 +30,7 @@ export type OrangeSmsProvider = {
 async function post(url: string, headers: Record<string, string>, body: string, signal: AbortSignal) {
   try {
     // Following a 307 or 308 would repeat the POST, and could send the SMS twice.
-    return await fetch(url, { method: "POST", headers, body, signal, redirect: "error" });
+    return await fetch(url, { method: "POST", headers, body, signal, redirect: "manual" });
   } catch {
     // The cause is dropped: it can name the URL or repeat what was sent.
     throw new SmsError(signal.aborted ? "TIMEOUT" : "NETWORK_ERROR");

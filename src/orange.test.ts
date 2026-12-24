@@ -88,7 +88,7 @@ describe("a send", () => {
       "Content-Type": "application/x-www-form-urlencoded",
     });
     expect(calls[0]?.init.body).toBe("grant_type=client_credentials");
-    expect(calls.map((call) => call.init.redirect)).toEqual(["error", "error"]);
+    expect(calls.map((call) => call.init.redirect)).toEqual(["manual", "manual"]);
     expect(calls[1]?.init.headers).toEqual({
       Authorization: "Bearer tok",
       "Content-Type": "application/json",
@@ -194,6 +194,7 @@ describe("a failed send", () => {
     ["Orange limits the rate with a 403", refused(403, { code: 53 }), "RATE_LIMITED", 403],
     ["Orange forbids it", refused(403, { code: 50 }), "REFUSED", 403],
     ["Orange answers something else", refused(404), "REFUSED", 404],
+    ["Orange redirects", refused(307), "REFUSED", 307],
     ["a requestError comes without a Sender Name", refused(400, { requestError: {} }), "REFUSED", 400],
   ])("is not repeated when %s", async (_, answer, reason, status) => {
     const { calls } = orange(token(), answer);
