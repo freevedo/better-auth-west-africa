@@ -8,6 +8,7 @@
     "url": "git+https://github.com/freevedo/better-auth-west-africa.git"
   },
   "type": "module",
+  "packageManager": "pnpm@12.11.2",
   "sideEffects": false,
   "files": [
     "dist"
