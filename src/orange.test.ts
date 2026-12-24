@@ -70,7 +70,7 @@ const provider = (options: { senderAddress?: string; senderName?: string } = {})
 
 const failure = (promise: Promise<unknown>) =>
   promise.then(
-    () => expect.fail("it succeeded"),
+    () => expect.fail("the send succeeded"),
     (error: unknown) => error as SmsError,
   );
 
@@ -490,6 +490,8 @@ describe("an unusable contracts answer", () => {
     ],
     ["unreadable", () => new Response("<html>")],
   ])("is a PROVIDER_ERROR when it is %s", async (_, answer) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(NOW));
     const { calls } = orange(token(), answer);
     const error = await failure(provider().checkBalance());
     expect(error).toBeInstanceOf(SmsError);
@@ -552,6 +554,8 @@ describe("a failed balance check", () => {
     ["a refusal that echoes the request", refused(400, { message: "tok-secret client-secret-value developer-id-value" })],
     ["a malformed answer", contracts(contract({ availableUnits: "tok-secret client-secret-value" }))],
   ])("carries nothing sensitive from %s", async (_, answer) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(NOW));
     orange(token("tok-secret"), answer);
     const error = await failure(provider().checkBalance());
     const shown = [inspect(error, { depth: null }), error.stack, error.message].join("\n");
