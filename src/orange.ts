@@ -27,13 +27,26 @@ export type OrangeSmsProvider = {
   send(to: string, message: string): Promise<{ reference?: string }>;
 };
 
-async function post(url: string, headers: Record<string, string>, body: string, signal: AbortSignal) {
+type Request = { method: "GET" | "POST"; headers?: Record<string, string>; body?: string };
+
+async function call(url: string, init: Request, signal: AbortSignal) {
   try {
     // Following a 307 or 308 would repeat the POST, and could send the SMS twice.
-    return await fetch(url, { method: "POST", headers, body, signal, redirect: "manual" });
+    return await fetch(url, { ...init, signal, redirect: "manual" });
   } catch {
     // The cause is dropped: it can name the URL or repeat what was sent.
     throw new SmsError(signal.aborted ? "TIMEOUT" : "NETWORK_ERROR");
+  }
+}
+
+/** Gives every request and body read of one operation the same deadline. */
+async function withDeadline<T>(work: (signal: AbortSignal) => Promise<T>) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    return await work(controller.signal);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -75,13 +88,16 @@ export function createOrangeSmsProvider({
 
   async function accessToken(signal: AbortSignal) {
     if (token && Date.now() < token.renewAt) return token.value;
-    const response = await post(
+    const response = await call(
       `${API}/oauth/v3/token`,
       {
-        Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
-        "Content-Type": "application/x-www-form-urlencoded",
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: "grant_type=client_credentials",
       },
-      "grant_type=client_credentials",
       signal,
     );
     if (!response.ok) {
@@ -101,12 +117,40 @@ export function createOrangeSmsProvider({
     return token.value;
   }
 
+  /** A request with the token. Resolves to a 2xx answer, or rejects with an SmsError. */
+  async function authorized(
+    url: string,
+    init: Request,
+    signal: AbortSignal,
+    specificReason?: (status: number, body: any) => SmsErrorReason | false | undefined,
+  ) {
+    const attempt = async () =>
+      call(
+        url,
+        {
+          ...init,
+          headers: { Authorization: `Bearer ${await accessToken(signal)}`, ...init.headers },
+        },
+        signal,
+      );
+
+    let response = await attempt();
+    // The only repeat: Orange did not accept the request, so no SMS can be sent or charged twice.
+    if (response.status === 401) {
+      token = undefined;
+      response = await attempt();
+    }
+    if (!response.ok) {
+      if (response.status === 401) token = undefined;
+      throw await refusal(response, signal, (body) =>
+        response.status === 401 ? "CREDENTIALS_REFUSED" : specificReason?.(response.status, body),
+      );
+    }
+    return response;
+  }
+
   return {
-    async send(to, message) {
-      const controller = new AbortController();
-      // One deadline for every request and body read of this send.
-      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-      const { signal } = controller;
+    send(to, message) {
       const body = JSON.stringify({
         outboundSMSMessageRequest: {
           address: `tel:${to}`,
@@ -115,44 +159,22 @@ export function createOrangeSmsProvider({
           outboundSMSTextMessage: { message },
         },
       });
-      const request = async () =>
-        post(
-          sendUrl,
-          {
-            Authorization: `Bearer ${await accessToken(signal)}`,
-            "Content-Type": "application/json",
-          },
-          body,
-          signal,
-        );
 
-      try {
-        let response = await request();
-        // The only repeat: Orange did not accept the SMS, so it cannot be sent or charged twice.
-        if (response.status === 401) {
-          token = undefined;
-          response = await request();
-        }
-        if (!response.ok) {
-          if (response.status === 401) token = undefined;
+      return withDeadline(async (signal) => {
+        const response = await authorized(
+          sendUrl,
+          { method: "POST", headers: { "Content-Type": "application/json" }, body },
+          signal,
           // SENDER_NAME_REFUSED is inferred: for an unapproved name, Orange documents only
           // "400 requestError".
-          throw await refusal(response, signal, (answer) =>
-            response.status === 401
-              ? "CREDENTIALS_REFUSED"
-              : response.status === 400 &&
-                senderName &&
-                answer?.requestError &&
-                "SENDER_NAME_REFUSED",
-          );
-        }
+          (status, answer) =>
+            status === 400 && senderName && answer?.requestError && "SENDER_NAME_REFUSED",
+        );
         // Orange accepted the SMS: an unreadable body must not turn this into a failure.
         const answer = await response.json().catch(() => null);
         const reference = answer?.outboundSMSMessageRequest?.resourceURL;
         return typeof reference === "string" ? { reference } : {};
-      } finally {
-        clearTimeout(timer);
-      }
+      });
     },
   };
 }
