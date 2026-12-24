@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.3.0 (2026-12-24)
+
+### Features
+
+- Check the balance of an Orange bundle
+  ([#14](https://github.com/freevedo/better-auth-west-africa/pull/14),
+  [`ffabdae`](https://github.com/freevedo/better-auth-west-africa/commit/ffabdaea4d49524456b42b3a21c8b085e10ec07e))
+
+
 ## v0.2.0 (2026-12-24)
 
 ### Features
