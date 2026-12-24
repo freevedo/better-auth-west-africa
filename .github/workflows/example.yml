@@ -1,0 +1,41 @@
+# Typecheck and test the example app on every pull request.
+# Not a job in ci.yml: release.yml calls that one and needs all its jobs, and the
+# example is not published, so it must not block a release.
+name: Example
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  example:
+    name: Example app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Reads the pnpm version from packageManager in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      # Before the example's install, which copies the built library.
+      - run: pnpm build
+      - run: pnpm install --frozen-lockfile
+        working-directory: example
+      - run: pnpm typecheck
+        working-directory: example
+      - run: pnpm test
+        working-directory: example
+      # The app's output: fake Codes and random numbers only.
+      - if: failure()
+        run: cat example/.e2e/server.log
