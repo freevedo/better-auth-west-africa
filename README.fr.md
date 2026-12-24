@@ -125,6 +125,8 @@ await authClient.phoneNumber.sendOtp({ phoneNumber: "70 12 34 56" });
 await authClient.phoneNumber.verify({ phoneNumber: "70 12 34 56", code: "123456" });
 ```
 
+Cet exemple suppose que votre page et Better Auth sont à la même adresse. Sinon, passez l'adresse du serveur comme `baseURL` à `createAuthClient`, et suivez la documentation de Better Auth sur les origines de confiance (trusted origins), CORS et les cookies.
+
 Pour une page de connexion complète, voyez l'[application d'exemple](example/README.md) (en anglais).
 
 `70123456`, `+226 70 12 34 56` et `0022670123456` désignent la même personne. Le numéro est enregistré sous la forme `+22670123456`.
