@@ -82,6 +82,22 @@ pnpm build
 
 Project vocabulary is in [GLOSSARY.md](GLOSSARY.md), decisions are in [docs/adr](docs/adr).
 
+## Releases
+
+Every merge to `main` runs CI. If it passes, a release is made when the commits since the last tag call for one: the version in `package.json` and `CHANGELOG.md` are updated, then the tag `vX.Y.Z` and a GitHub release are created. Releases are on GitHub only for now, not on npm.
+
+| Commit type | Version |
+| --- | --- |
+| `fix`, `perf` | patch (0.1.0 → 0.1.1) |
+| `feat` | minor (0.1.0 → 0.2.0) |
+| breaking change | minor while below 1.0, major afterwards |
+| `docs`, `chore`, `ci`, `build`, `test`, `style`, `refactor` | no release |
+
+- PRs are squash-merged, so the **PR title** decides the version. Mark a breaking change with `!` in the title (`feat!: …`). A `BREAKING CHANGE:` footer in the PR description also counts.
+- Never set tags or versions by hand, and don't edit `CHANGELOG.md`.
+- Don't write `[skip ci]` in a PR title or description: the release would be skipped.
+- The workflow pushes the release commit with GitHub's built-in token. If `main` gets protected later, that token can no longer push it: you will need a separate token that is allowed to push to `main`.
+
 ## License
 
 MIT
