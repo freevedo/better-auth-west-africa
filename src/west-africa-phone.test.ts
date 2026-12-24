@@ -130,27 +130,16 @@ describe("a failed send", () => {
     expect(logged).not.toContain("votre code");
   });
 
-  it("is reported after 10 seconds without an answer, and never retried", async () => {
-    const neverAnswers = vi.fn(() => new Promise<void>(() => {}));
-    const { auth, send } = await setupSignIn({ sms: { send: neverAnswers } });
-    await auth.$context;
-    vi.useFakeTimers();
-    const pending = send("70123456");
-    await vi.waitFor(() => expect(neverAnswers).toHaveBeenCalled());
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect((await pending).status).toBe(502);
-    expect(neverAnswers).toHaveBeenCalledOnce();
-  });
-
-  it("logs TIMEOUT when the Provider never answers", async () => {
+  it("is reported as TIMEOUT after 11 seconds without an answer, and never retried", async () => {
     const neverAnswers = vi.fn(() => new Promise<void>(() => {}));
     const { auth, logs, send } = await setupSignIn({ sms: { send: neverAnswers } });
     await auth.$context;
     vi.useFakeTimers();
     const pending = send("70123456");
     await vi.waitFor(() => expect(neverAnswers).toHaveBeenCalled());
-    await vi.advanceTimersByTimeAsync(10_000);
-    await pending;
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect((await pending).status).toBe(502);
+    expect(neverAnswers).toHaveBeenCalledOnce();
     expect(inspect(logs, { depth: null })).toContain("failed to send a Code: TIMEOUT");
   });
 
@@ -198,7 +187,7 @@ describe("a failed send", () => {
   });
 });
 
-it("accepts senders that return a value and senders that return nothing", () => {
+it("accepts Providers that return a value and Providers that return nothing", () => {
   expectTypeOf<(to: string, message: string) => Promise<void>>().toExtend<SmsProvider["send"]>();
   expectTypeOf<
     (to: string, message: string) => Promise<{ reference?: string }>

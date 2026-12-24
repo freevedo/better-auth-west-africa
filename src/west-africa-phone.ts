@@ -11,7 +11,9 @@ import {
 } from "./send-limits.js";
 import { SMS_ERROR_REASONS, SmsError, type SmsProvider } from "./sms-provider.js";
 
-const SEND_TIMEOUT_MS = 10_000;
+// A safety net for Providers without their own limit. Longer than Orange's 10 s, so that the
+// Provider's own outcome wins.
+const SEND_TIMEOUT_MS = 11_000;
 
 const SEND_PATH = "/phone-number/send-otp";
 

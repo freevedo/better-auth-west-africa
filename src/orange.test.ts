@@ -270,6 +270,17 @@ it("signs a user in with a Code sent through Orange", async () => {
   expect(result.response.headers.get("set-cookie")).toContain("session_token");
 });
 
+it("tells the user the Code was sent when Orange accepts it but its answer stalls", async () => {
+  const { calls } = orange(token(), stalledBody(201));
+  const app = await setup({ sms: provider() });
+  await app.auth.$context;
+  vi.useFakeTimers();
+  const pending = app.send("70123456");
+  await vi.waitFor(() => expect(calls).toHaveLength(2));
+  await vi.advanceTimersByTimeAsync(11_000);
+  expect((await pending).status).toBe(200);
+});
+
 it("is a Provider whose send returns the reference", () => {
   expectTypeOf(provider()).toExtend<SmsProvider>();
   expectTypeOf(provider().send).returns.resolves.toEqualTypeOf<{ reference?: string }>();
