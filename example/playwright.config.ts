@@ -8,7 +8,7 @@ export default defineConfig({
   use: { baseURL: url, channel: "chrome" },
   webServer: {
     // Cleared here and not above: Playwright loads this file again in each worker.
-    command: "rm -rf .e2e && mkdir .e2e && next dev --port 3107 > .e2e/server.log 2>&1",
+    command: "rm -rf .e2e && mkdir .e2e && next dev --hostname localhost --port 3107 > .e2e/server.log 2>&1",
     env: { DATABASE_PATH: ".e2e/auth.sqlite" },
     url: `${url}/api/auth/ok`,
     reuseExistingServer: false,
