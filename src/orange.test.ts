@@ -88,6 +88,7 @@ describe("a send", () => {
       "Content-Type": "application/x-www-form-urlencoded",
     });
     expect(calls[0]?.init.body).toBe("grant_type=client_credentials");
+    expect(calls.map((call) => call.init.redirect)).toEqual(["error", "error"]);
     expect(calls[1]?.init.headers).toEqual({
       Authorization: "Bearer tok",
       "Content-Type": "application/json",

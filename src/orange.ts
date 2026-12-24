@@ -29,7 +29,8 @@ export type OrangeSmsProvider = {
 
 async function post(url: string, headers: Record<string, string>, body: string, signal: AbortSignal) {
   try {
-    return await fetch(url, { method: "POST", headers, body, signal });
+    // Following a 307 or 308 would repeat the POST, and could send the SMS twice.
+    return await fetch(url, { method: "POST", headers, body, signal, redirect: "error" });
   } catch {
     // The cause is dropped: it can name the URL or repeat what was sent.
     throw new SmsError(signal.aborted ? "TIMEOUT" : "NETWORK_ERROR");
@@ -50,6 +51,7 @@ async function refusal(
   const { status } = response;
   const body = await readJson(response, signal);
   const reason =
+    // Code 53 is Orange's "Too many requests", which can also come with a 403.
     status === 429 || (status === 403 && body?.code === 53)
       ? "RATE_LIMITED"
       : status >= 500
@@ -133,6 +135,8 @@ export function createOrangeSmsProvider({
         }
         if (!response.ok) {
           if (response.status === 401) token = undefined;
+          // SENDER_NAME_REFUSED is inferred: for an unapproved name, Orange documents only
+          // "400 requestError".
           throw await refusal(response, signal, (answer) =>
             response.status === 401
               ? "CREDENTIALS_REFUSED"
