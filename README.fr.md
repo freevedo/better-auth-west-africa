@@ -38,7 +38,7 @@ cp ../better-auth-west-africa/better-auth-west-africa.tgz .
 npm install "better-auth@~1.7.32" ./better-auth-west-africa.tgz
 ```
 
-Committez `better-auth-west-africa.tgz` avec votre application, sinon vos serveurs et votre CI ne pourront pas l'installer. Refaites la construction et la copie à chaque nouvelle version. L'installation directe depuis GitHub ne fonctionne pas : le dépôt ne contient pas les fichiers construits.
+Committez `better-auth-west-africa.tgz` avec votre application, sinon vos serveurs et votre CI ne pourront pas l'installer. À chaque nouvelle version, refaites la construction et la copie, puis relancez `npm install ./better-auth-west-africa.tgz`. L'installation directe depuis GitHub ne fonctionne pas : le dépôt ne contient pas les fichiers construits.
 
 Créez ces deux fichiers dans `my-app` :
 
@@ -52,7 +52,7 @@ export const auth = betterAuth({
   appName: "MonApp", // starts the SMS: "MonApp : votre code est 123456. …"
   baseURL: "http://localhost:3000",
   database: new DatabaseSync("auth.sqlite"),
-  session: { expiresIn: 90 * 24 * 60 * 60 }, // 90 days, see "Session length"
+  session: { expiresIn: 90 * 24 * 60 * 60 }, // 90 days
   plugins: [
     westAfricaPhone({
       // Prints codes in the terminal. Refuses to work in production.
@@ -108,7 +108,7 @@ Le cookie de session est maintenant dans `cookies.txt`. Utilisez-le pour voir l'
 curl -b cookies.txt http://localhost:3000/api/auth/get-session
 ```
 
-Le serveur avertit aussi `No trusted client IP`. C'est normal ici ; voyez [Adresse IP du client](#adresse-ip-du-client) avant le lancement. Un deuxième code pour le même numéro dans les 30 secondes est refusé, voyez [Limites d'envoi](#limites-denvoi).
+Le serveur affiche aussi l'avertissement `No trusted client IP`. C'est normal ici ; voyez [Adresse IP du client](#adresse-ip-du-client) avant le lancement. Un deuxième code pour le même numéro dans les 30 secondes est refusé, voyez [Limites d'envoi](#limites-denvoi).
 
 ### Dans le navigateur
 
@@ -129,7 +129,7 @@ Pour une page de connexion complète, voyez l'[application d'exemple](example/RE
 
 `70123456`, `+226 70 12 34 56` et `0022670123456` désignent la même personne. Le numéro est enregistré sous la forme `+22670123456`.
 
-Un nouvel utilisateur reçoit un nom vide et une adresse e-mail de remplacement qui se termine par `@phone.invalid`, car Better Auth exige une adresse e-mail. N'y envoyez pas de courrier.
+Un nouvel utilisateur reçoit un nom vide et une adresse e-mail de remplacement qui se termine par `@phone.invalid`, car Better Auth exige une adresse e-mail. N'envoyez pas d'e-mail à cette adresse.
 
 ## Orange Burkina Faso
 
@@ -265,9 +265,9 @@ Les compteurs sont conservés dans une table `smsCounter` de votre base de donn�
 
 ### Adresse IP du client
 
-Derrière un proxy, Better Auth doit pouvoir trouver l'adresse IP du client. Sinon, tous les appelants qu'il ne peut pas identifier partagent une seule limite de `perIpPerHour`, ce qui peut bloquer de vrais utilisateurs.
+Les appelants dont Better Auth ne peut pas lire l'adresse IP partagent une seule limite de `perIpPerHour`, ce qui peut bloquer de vrais utilisateurs. Il lit l'adresse dans les en-têtes : sans proxy, n'importe qui peut donc aussi contourner la limite en falsifiant un en-tête. Placez l'application derrière un proxy qui le définit.
 
-Better Auth lit l'adresse uniquement dans les en-têtes : sans proxy qui en définit un, tous les appelants partagent donc une seule limite. Pour vérifier après le déploiement, demandez un code et assurez-vous que `No trusted client IP` n'apparaît pas dans le journal.
+Après le déploiement, `No trusted client IP` dans le journal signifie que l'adresse n'est pas trouvée. Son absence ne prouve pas que l'en-tête ne peut pas être falsifié : envoyez aussi, depuis l'extérieur, une requête avec un `x-forwarded-for` inventé, et vérifiez que l'adresse IP enregistrée dans la session est bien la vôtre.
 
 Il lit `x-forwarded-for` par défaut. Si vous avez un seul proxy qui écrase cet en-tête avec l'adresse du client, aucun réglage n'est nécessaire. Si l'en-tête contient plusieurs adresses, parce que votre proxy ajoute l'adresse de l'appelant à la suite de celles déjà présentes, ou que vous avez plusieurs proxys, indiquez vos proxys dans `trustedProxies`, sinon l'en-tête est ignoré :
 
@@ -281,7 +281,7 @@ advanced: {
 },
 ```
 
-- `ipAddressHeaders` : n'indiquez que les en-têtes que votre proxy définit, en remplaçant toute valeur du client (ou en la complétant, avec `trustedProxies`).
+- `ipAddressHeaders` : n'indiquez que les en-têtes définis par votre proxy, qui remplace toute valeur envoyée par le client (ou la complète, avec `trustedProxies`).
 - `trustedProxies` : les adresses IP ou les plages CIDR de vos propres proxys, jamais celles de vos clients.
 
 Votre application ne doit être joignable qu'à travers le proxy. Si l'en-tête envoyé par l'appelant passe sans changement, la limite par adresse IP peut être contournée avec une fausse adresse.
@@ -290,7 +290,7 @@ Quand vous appelez `auth.api.sendPhoneNumberOTP` depuis votre serveur pour un ut
 
 ## Échecs d'envoi
 
-Le fournisseur Orange rejette avec une `SmsError`, depuis `checkBalance()` comme depuis `send`. Elle a une `reason`, et le `status` HTTP quand Orange a répondu :
+En cas d'échec, `send` et `checkBalance()` du fournisseur Orange lèvent une `SmsError`. Elle a une `reason`, et le `status` HTTP quand Orange a répondu :
 
 | Raison | Signification |
 | --- | --- |
@@ -298,7 +298,7 @@ Le fournisseur Orange rejette avec une `SmsError`, depuis `checkBalance()` comme
 | `RATE_LIMITED` | Trop de requêtes (Orange autorise 5 SMS par seconde) |
 | `SENDER_NAME_REFUSED` | En général, un nom d'expéditeur qu'Orange n'a pas approuvé |
 | `REFUSED` | Orange a refusé pour une autre raison. Un forfait SMS vide ou expiré apparaît très probablement ainsi, ce n'est pas encore confirmé : vérifiez avec `checkBalance()` |
-| `TIMEOUT` | Pas de réponse en 10 secondes, jeton compris |
+| `TIMEOUT` | Pas de réponse en 10 secondes, obtention du jeton comprise |
 | `NETWORK_ERROR` | La connexion à Orange a échoué |
 | `PROVIDER_ERROR` | Orange a eu une erreur serveur ou a donné une réponse inutilisable |
 
@@ -312,7 +312,7 @@ Si vous définissez `advanced.backgroundTasks` de Better Auth, celui-ci répond 
 
 - [ ] Définissez `NODE_ENV=production`. C'est seulement alors que le faux fournisseur et le secret public par défaut de Better Auth sont refusés.
 - [ ] Définissez un vrai `BETTER_AUTH_SECRET`, par exemple avec `openssl rand -base64 32`, et gardez-le hors de git.
-- [ ] Remplacez `baseURL` par la vraie adresse `https` de votre application.
+- [ ] Donnez à `baseURL` la vraie adresse `https` de votre application.
 - [ ] Passez au [fournisseur Orange](#orange-burkina-faso).
 - [ ] Exécutez la [migration](#limites-denvoi) sur la base de données de production.
 - [ ] Vérifiez que Better Auth trouve l'[adresse IP du client](#adresse-ip-du-client).
@@ -329,12 +329,7 @@ Ajoutez une vérification supplémentaire avant les paiements, les modifications
 
 ## Durée de session
 
-Chaque nouvelle connexion coûte un SMS. La session par défaut de Better Auth dure 7 jours, les utilisateurs se connectent donc plus souvent. Le [démarrage rapide](#démarrage-rapide) la fixe à 90 jours, ce qui coûte moins de SMS :
-
-```ts
-// auth.ts: inside betterAuth({ … })
-session: { expiresIn: 90 * 24 * 60 * 60 },
-```
+Chaque nouvelle connexion coûte un SMS. La session par défaut de Better Auth dure 7 jours, les utilisateurs se connectent donc plus souvent. Le [démarrage rapide](#démarrage-rapide) fixe `expiresIn` à 90 jours, ce qui consomme moins de SMS.
 
 Better Auth prolonge la session quand elle est utilisée, au plus une fois par jour. Elle se termine donc après 90 jours sans utilisation, et non 90 jours après la connexion.
 
@@ -346,7 +341,7 @@ Le paquet et Better Auth conservent dans votre base de données :
 
 - le numéro de téléphone
 - l'adresse IP et le navigateur de chaque session
-- le code, en clair, tant qu'il est valide (voir [cette décision](docs/adr/0001-extend-better-auth-phone-plugin.md), en anglais)
+- le code, en clair, jusqu'à son utilisation ou son nettoyage par Better Auth (voir [cette décision](docs/adr/0001-extend-better-auth-phone-plugin.md), en anglais)
 - les compteurs d'envoi, avec les numéros de téléphone et les adresses IP hachés
 
 Avec le fournisseur Orange, le numéro et le message sont transmis à Orange.
@@ -356,15 +351,15 @@ Avec le fournisseur Orange, le numéro et le message sont transmis à Orange.
 Ceci n'est pas un conseil juridique. Lisez le texte et, en cas de doute, consultez un juriste.
 
 - La loi n°037-2026/ALP du 3 août 2026, sur la protection des personnes à l'égard du traitement des données à caractère personnel, a été promulguée par le décret n°2026-1034/PF du 22 septembre 2026. Source, un PDF numérisé en français : [décret n°2026-1034/PF](https://cil.bf/wp-content/uploads/2026/10/DECRET-N%C2%B02026-1034-PF.pdf) ([tous les décrets](https://cil.bf/?page_id=1027)).
-- Son article 68 abroge la loi n°001-2021/AN du 30 mars 2021.
-- Son article 67 donne aux responsables de traitement six mois à compter de son entrée en vigueur pour se mettre en conformité. Nous n'avons pas pu confirmer la date d'entrée en vigueur : vérifiez-la au Journal officiel.
+- L'article 68 de la loi abroge la loi n°001-2021/AN du 30 mars 2021.
+- L'article 67 de la loi donne aux responsables de traitement six mois à compter de son entrée en vigueur pour se mettre en conformité. Nous n'avons pas pu confirmer la date d'entrée en vigueur : vérifiez-la au Journal officiel.
 
 Vérifiez dans le texte :
 
 - si vous devez d'abord déclarer votre traitement, ou demander une autorisation
 - ce qu'il faut faire après une violation de données
 
-Les sanctions des articles 61 et 63 mentionnent ces deux points.
+Parmi les sanctions, l'article 61 mentionne la déclaration ou l'autorisation, et l'article 63 les violations de données.
 
 ## Développement
 
@@ -388,7 +383,7 @@ Chaque fusion dans `main` lance la CI. Si elle réussit, une version est publié
 | changement incompatible | mineure en dessous de 1.0, majeure ensuite |
 | `docs`, `chore`, `ci`, `build`, `test`, `style`, `refactor` | aucune version |
 
-- Les PR sont fusionnées en « squash », c'est donc le **titre de la PR** qui décide de la version. Signalez un changement incompatible avec `!` dans le titre (`feat!: …`). Un pied `BREAKING CHANGE:` dans la description de la PR compte aussi.
+- Les PR sont fusionnées en « squash », c'est donc le **titre de la PR** qui décide de la version. Signalez un changement incompatible avec `!` dans le titre (`feat!: …`). Une ligne `BREAKING CHANGE:` à la fin de la description de la PR compte aussi.
 - `revert` ne publie rien, donnez donc le titre `fix:` à une annulation qui doit être publiée.
 - Ne créez jamais de tags ni de versions à la main, et ne modifiez pas `CHANGELOG.md`.
 - N'écrivez pas `[skip ci]` dans le titre ou la description d'une PR : la version ne serait pas publiée.

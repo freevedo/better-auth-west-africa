@@ -38,7 +38,7 @@ cp ../better-auth-west-africa/better-auth-west-africa.tgz .
 npm install "better-auth@~1.7.32" ./better-auth-west-africa.tgz
 ```
 
-Commit `better-auth-west-africa.tgz` with your app, otherwise your servers and CI cannot install it. Repeat the build and copy for each new version. Installing straight from GitHub does not work: the repository does not contain the built files.
+Commit `better-auth-west-africa.tgz` with your app, otherwise your servers and CI cannot install it. For each new version, repeat the build and copy, then run `npm install ./better-auth-west-africa.tgz` again. Installing straight from GitHub does not work: the repository does not contain the built files.
 
 Create these two files in `my-app`:
 
@@ -52,7 +52,7 @@ export const auth = betterAuth({
   appName: "MonApp", // starts the SMS: "MonApp : votre code est 123456. …"
   baseURL: "http://localhost:3000",
   database: new DatabaseSync("auth.sqlite"),
-  session: { expiresIn: 90 * 24 * 60 * 60 }, // 90 days, see "Session length"
+  session: { expiresIn: 90 * 24 * 60 * 60 }, // 90 days
   plugins: [
     westAfricaPhone({
       // Prints codes in the terminal. Refuses to work in production.
@@ -265,9 +265,9 @@ Counts are kept in an `smsCounter` table in your database, with phone numbers an
 
 ### Client IP address
 
-Behind a proxy, Better Auth must be able to find the client's IP address. Without it, all callers it cannot identify share one limit of `perIpPerHour`, which can block real users.
+Callers whose IP address Better Auth cannot read share one limit of `perIpPerHour`, which can block real users. It reads the address from headers, so without a proxy, anyone can also avoid the limit by forging one: put the app behind a proxy that sets it.
 
-Better Auth reads the address only from headers, so without a proxy that sets one, all callers share one limit. To check after deploying, request a Code and make sure `No trusted client IP` is not in the log.
+After deploying, `No trusted client IP` in the log means the address is not found. Its absence does not prove that the header cannot be forged: also send a request with a made-up `x-forwarded-for` from outside, and check that the session's stored IP address is your real one.
 
 It reads `x-forwarded-for` by default. If you have a single proxy that overwrites this header with the client's address, you need no setting. If the header holds several addresses, because your proxy appends to it or you have several proxies, list your proxies in `trustedProxies`, otherwise the header is ignored:
 
@@ -329,12 +329,7 @@ Add an extra check before payments, changes to account details and other sensiti
 
 ## Session length
 
-Every new sign-in costs an SMS. Better Auth's default session lasts 7 days, so users sign in more often. The [quick start](#quick-start) sets 90 days, which costs fewer SMS:
-
-```ts
-// auth.ts: inside betterAuth({ … })
-session: { expiresIn: 90 * 24 * 60 * 60 },
-```
+Every new sign-in costs an SMS. Better Auth's default session lasts 7 days, so users sign in more often. The [quick start](#quick-start) sets `expiresIn` to 90 days, which costs fewer SMS.
 
 Better Auth extends the session when it is used, at most once a day. So it ends after 90 days without use, not 90 days after sign-in.
 
@@ -346,7 +341,7 @@ The package and Better Auth store in your database:
 
 - the phone number
 - the IP address and browser of each session
-- the Code, in clear, while it is valid (see [this decision](docs/adr/0001-extend-better-auth-phone-plugin.md))
+- the Code, in clear, until it is used or Better Auth cleans it up (see [this decision](docs/adr/0001-extend-better-auth-phone-plugin.md))
 - send counters, with hashed phone numbers and IP addresses
 
 With the Orange provider, the number and the message go to Orange.
@@ -356,15 +351,15 @@ With the Orange provider, the number and the message go to Orange.
 This is not legal advice. Read the text, and ask a lawyer if in doubt.
 
 - Law n°037-2026/ALP of 3 August 2026 on the protection of persons regarding the processing of personal data was promulgated by decree n°2026-1034/PF of 22 September 2026. Source, a scanned PDF in French: [decree n°2026-1034/PF](https://cil.bf/wp-content/uploads/2026/10/DECRET-N%C2%B02026-1034-PF.pdf) ([all decrees](https://cil.bf/?page_id=1027)).
-- Its article 68 repeals law n°001-2021/AN of 30 March 2021.
-- Its article 67 gives data controllers six months from its entry into force to comply. We could not confirm the entry into force date: check it in the Journal officiel.
+- Article 68 of the law repeals law n°001-2021/AN of 30 March 2021.
+- Article 67 of the law gives data controllers six months from its entry into force to comply. We could not confirm the entry into force date: check it in the Journal officiel.
 
 Check in the text:
 
 - whether you must declare your processing, or ask for authorisation, first
 - what to do after a data breach
 
-The sanctions in articles 61 and 63 mention both.
+In the sanctions, article 61 mentions declaration or authorisation, and article 63 mentions data breaches.
 
 ## Development
 
