@@ -1,6 +1,6 @@
 {
   "name": "better-auth-west-africa",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Phone sign-in for West Africa on Better Auth: local SMS providers, starting with Orange Burkina Faso",
   "license": "MIT",
   "repository": {
