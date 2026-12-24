@@ -6,6 +6,6 @@ label, input, button { display: block; }
 input, button { box-sizing: border-box; width: 100%; font: inherit; padding: 0.6rem; }
 input, button { margin-bottom: 0.75rem; }
 input[aria-invalid="true"] { border: 2px solid var(--error); }
-:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 button[aria-disabled="true"] { opacity: 0.6; }
 [role="alert"] { color: var(--error); }
