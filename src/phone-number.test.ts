@@ -3,7 +3,7 @@ import { parsePhoneNumber } from "./phone-number.js";
 
 it.each(["70123456", "+22670123456", "0022670123456", "70 12 34 56", "+226 70.12-34.56"])(
   "reads %j as one canonical number",
-  (input) => expect(parsePhoneNumber(input)).toBe("+22600000000"),
+  (input) => expect(parsePhoneNumber(input)).toBe("+22670123456"),
 );
 
 it.each([
