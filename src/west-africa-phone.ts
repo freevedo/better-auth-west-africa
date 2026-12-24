@@ -9,9 +9,11 @@ import {
   resolveLimits,
   type SendLimits,
 } from "./send-limits.js";
-import type { SmsProvider } from "./sms-provider.js";
+import { SMS_ERROR_REASONS, SmsError, type SmsProvider } from "./sms-provider.js";
 
-const SEND_TIMEOUT_MS = 10_000;
+// A safety net for Providers without their own limit. Longer than Orange's 10 s, so that the
+// Provider's own outcome wins.
+const SEND_TIMEOUT_MS = 11_000;
 
 const SEND_PATH = "/phone-number/send-otp";
 
@@ -46,7 +48,7 @@ type WestAfricaPhonePlugin = Omit<StockPlugin, "endpoints" | "hooks" | "schema" 
 async function sendWithTimeout(sms: SmsProvider, to: string, message: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("SMS provider timed out")), SEND_TIMEOUT_MS);
+    timer = setTimeout(() => reject(new SmsError("TIMEOUT")), SEND_TIMEOUT_MS);
   });
   try {
     await Promise.race([sms.send(to, message), timeout]);
@@ -69,15 +71,18 @@ export function westAfricaPhone({
       getTempEmail: () => `${crypto.randomUUID()}@phone.invalid`,
       getTempName: () => "",
     },
-    // shortcut: with `advanced.backgroundTasks` set, Better Auth answers before this ends and only
-    // logs a failure; revisit when the Orange provider lands.
+    // With `advanced.backgroundTasks` set, users are told the Code was sent: the log is the only trace.
     async sendOTP({ phoneNumber: to, code }, ctx) {
       const appName = ctx?.context.appName ?? "Better Auth";
       try {
         await sendWithTimeout(sms, to, message({ appName, code }));
-      } catch {
-        // The cause is not logged: a provider's error can contain the number or the Code.
-        ctx?.context.logger.error("The SMS provider failed to send a Code");
+      } catch (error) {
+        // Only a listed reason is logged: a Provider's error can contain the number or the Code.
+        const reason =
+          error instanceof SmsError && SMS_ERROR_REASONS.includes(error.reason)
+            ? `: ${error.reason}`
+            : "";
+        ctx?.context.logger.error(`The SMS provider failed to send a Code${reason}`);
         throw APIError.from("BAD_GATEWAY", ERROR_CODES.SMS_NOT_SENT);
       }
     },

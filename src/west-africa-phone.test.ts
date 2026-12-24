@@ -1,7 +1,8 @@
+import { inspect } from "node:util";
 import { createAuthClient } from "better-auth/client";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { westAfricaPhoneClient } from "./client.js";
-import type { SmsProvider } from "./sms-provider.js";
+import { SmsError, type SmsProvider } from "./sms-provider.js";
 import { BASE, setup } from "./test-setup.js";
 import type { WestAfricaPhoneOptions } from "./west-africa-phone.js";
 
@@ -129,17 +130,68 @@ describe("a failed send", () => {
     expect(logged).not.toContain("votre code");
   });
 
-  it("is reported after 10 seconds without an answer, and never retried", async () => {
+  it("is reported as TIMEOUT after 11 seconds without an answer, and never retried", async () => {
     const neverAnswers = vi.fn(() => new Promise<void>(() => {}));
-    const { auth, send } = await setupSignIn({ sms: { send: neverAnswers } });
+    const { auth, logs, send } = await setupSignIn({ sms: { send: neverAnswers } });
     await auth.$context;
     vi.useFakeTimers();
     const pending = send("70123456");
     await vi.waitFor(() => expect(neverAnswers).toHaveBeenCalled());
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(11_000);
     expect((await pending).status).toBe(502);
     expect(neverAnswers).toHaveBeenCalledOnce();
+    expect(inspect(logs, { depth: null })).toContain("failed to send a Code: TIMEOUT");
   });
+
+  const failing = (error: Error): SmsProvider => ({
+    send: async () => {
+      throw error;
+    },
+  });
+
+  it("logs the reason of an SmsError, and nothing else from it", async () => {
+    const { logs, send } = await setupSignIn({ sms: failing(new SmsError("REFUSED", 418)) });
+    expect((await send("70123456")).status).toBe(502);
+    const logged = inspect(logs, { depth: null });
+    expect(logged).toContain("failed to send a Code: REFUSED'");
+    expect(logged).not.toContain("418");
+  });
+
+  const secret = "+22670123456 123456";
+
+  it.each([
+    ["a plain error with a sensitive reason", Object.assign(new Error("no"), { reason: secret })],
+    ["a plain error with a known reason", Object.assign(new Error("no"), { reason: "TIMEOUT" })],
+    ["an SmsError with an unknown reason", new SmsError(secret as "REFUSED")],
+  ])("logs no detail for %s", async (_, error) => {
+    const { logs, send } = await setupSignIn({ sms: failing(error) });
+    await send("70123456");
+    const logged = inspect(logs, { depth: null });
+    expect(logged).toContain("failed to send a Code'");
+    expect(logged).not.toContain("70123456");
+    expect(logged).not.toContain("TIMEOUT");
+  });
+
+  it("is hidden from the user by backgroundTasks, but its reason is still logged", async () => {
+    const tasks: Promise<unknown>[] = [];
+    const app = await setup(
+      { sms: failing(new SmsError("RATE_LIMITED", 429)) },
+      { advanced: { backgroundTasks: { handler: (task) => void tasks.push(task) } } },
+    );
+    expect((await app.send("70123456")).status).toBe(200);
+    await Promise.allSettled(tasks);
+    const logged = inspect(app.logs, { depth: null });
+    expect(logged).toContain("failed to send a Code: RATE_LIMITED");
+    expect(logged).not.toContain("70123456");
+    expect(logged).not.toContain("votre code");
+  });
+});
+
+it("accepts Providers that return a value and Providers that return nothing", () => {
+  expectTypeOf<(to: string, message: string) => Promise<void>>().toExtend<SmsProvider["send"]>();
+  expectTypeOf<
+    (to: string, message: string) => Promise<{ reference?: string }>
+  >().toExtend<SmsProvider["send"]>();
 });
 
 it("types the client with only the endpoints that exist", () => {
