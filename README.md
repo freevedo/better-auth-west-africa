@@ -94,6 +94,7 @@ Every merge to `main` runs CI. If it passes, a release is made when the commits 
 | `docs`, `chore`, `ci`, `build`, `test`, `style`, `refactor` | no release |
 
 - PRs are squash-merged, so the **PR title** decides the version. Mark a breaking change with `!` in the title (`feat!: …`). A `BREAKING CHANGE:` footer in the PR description also counts.
+- `revert` releases nothing, so title a revert that must ship as `fix:`.
 - Never set tags or versions by hand, and don't edit `CHANGELOG.md`.
 - Don't write `[skip ci]` in a PR title or description: the release would be skipped.
 - The workflow pushes the release commit with GitHub's built-in token. If `main` gets protected later, that token can no longer push it: you will need a separate token that is allowed to push to `main`.
