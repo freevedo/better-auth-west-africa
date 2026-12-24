@@ -4,6 +4,8 @@ Phone number sign-in for West Africa, built on [Better Auth](https://better-auth
 
 > **Not ready for production.** The Orange provider has not been tested with real delivery yet, and the package is not on npm. Burkina Faso (+226) is the only supported country.
 
+To try it without an SMS or an Orange account, run the [example app](example/README.md).
+
 ## Usage
 
 ```ts
