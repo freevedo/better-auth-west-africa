@@ -8,11 +8,11 @@ type Screen = {
   error?: string;
   /** The error is about what was typed, not about the sending. */
   invalid?: boolean;
-  /** Off for the first screen only, so that opening the page does not move the focus. */
+  /** Off for the first screen, so that opening the page does not move it, and while a request runs. */
   focus?: boolean;
 };
 
-const GENERAL_ERROR = "Une erreur est survenue. Vérifiez votre connexion et réessayez.";
+const GENERAL_ERROR = "Une erreur est survenue. Vérifiez votre connexion Internet et réessayez.";
 
 /** By the server's `code`: its messages are in English. */
 const ERRORS: Record<string, string> = {
@@ -27,7 +27,7 @@ const ERRORS: Record<string, string> = {
 };
 
 /** After these, the last Code sent can no longer sign anyone in. */
-const DEAD_CODE = ["OTP_EXPIRED", "OTP_NOT_FOUND", "TOO_MANY_ATTEMPTS"];
+const CODE_ENDING_ERRORS = ["OTP_EXPIRED", "OTP_NOT_FOUND", "TOO_MANY_ATTEMPTS"];
 
 function timeLeft(seconds: number) {
   const [value, unit] = seconds < 60 ? [seconds, "second"] : [Math.ceil(seconds / 60), "minute"];
@@ -51,7 +51,7 @@ export default function Page() {
   const [code, setCode] = useState("");
   /** Where the last Code went, for as long as it may still work. */
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const [user, setUser] = useState("");
+  const [signedInNumber, setSignedInNumber] = useState("");
   // The one element of the current screen that takes the focus.
   const target = useRef<HTMLInputElement & HTMLHeadingElement>(null);
   // A ref, so that a second press is ignored even before the page has redrawn.
@@ -67,7 +67,7 @@ export default function Page() {
       .getSession()
       .then(({ data }) => {
         if (stale) return;
-        setUser(data?.user.phoneNumber ?? "");
+        setSignedInNumber(data?.user.phoneNumber ?? "");
         setScreen({ step: data ? "in" : "number" });
       })
       .catch(() => !stale && setScreen({ step: "number" }));
@@ -108,10 +108,10 @@ export default function Page() {
       }
 
       const previous = sentTo !== null && sameNumber(sentTo, number);
-      // A refused limit sends nothing, so the Code already received still works.
+      // A request refused by a limit sends nothing, so the Code already received is not replaced.
       const limit = error.code === "SEND_LIMIT_REACHED" || error.code === "DAILY_CAP_REACHED";
       if (previous && limit) {
-        const text = `${message(error)} Vous pouvez encore saisir le dernier code reçu.`;
+        const text = `${message(error)} Si votre dernier code est encore valable, vous pouvez le saisir.`;
         return show({ step: "code", error: text });
       }
       // A failed send has already replaced the previous Code.
@@ -133,12 +133,12 @@ export default function Page() {
       const { data, error } = await authClient.phoneNumber.verify({ phoneNumber: sentTo!, code: digits });
       if (error) {
         // A dead Code leaves nothing to type: go where a new one can be asked for.
-        const dead = DEAD_CODE.includes(error.code ?? "");
+        const dead = CODE_ENDING_ERRORS.includes(error.code ?? "");
         if (dead) setSentTo(null);
         const step = dead ? "number" : "code";
         return show({ step, error: message(error), invalid: error.code === "INVALID_OTP" });
       }
-      setUser(data.user.phoneNumber ?? "");
+      setSignedInNumber(data.user.phoneNumber ?? "");
       setSentTo(null);
       show({ step: "in" });
     });
@@ -218,7 +218,7 @@ export default function Page() {
 
       {screen.step === "in" && (
         <form onSubmit={signOut}>
-          <p>Numéro : {user}</p>
+          <p>Numéro : {signedInNumber}</p>
           {alert}
           <button aria-disabled={pending}>Se déconnecter</button>
         </form>

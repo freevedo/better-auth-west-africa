@@ -22,7 +22,7 @@ After changing the library, run `pnpm build` at the root, then `pnpm install` he
 
 | File | What it does |
 | --- | --- |
-| `auth.ts` | Better Auth on the server: database, 90 day sessions, fake provider |
+| `auth.ts` | Better Auth on the server: database, 90-day sessions, fake provider |
 | `auth-client.ts` | Better Auth in the browser |
 | `instrumentation.ts` | Creates the database tables when the app starts |
 | `app/api/auth/[...all]/route.ts` | Better Auth's endpoints |

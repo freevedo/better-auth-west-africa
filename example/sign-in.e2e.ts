@@ -1,11 +1,11 @@
 import { randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 test("a person signs in with a phone number through the page", async ({ page, request, context }) => {
   const digits = randomNumber();
 
-  // No form before the page is interactive: an early submit would put the number in the URL.
+  // No form before the page is interactive: an early submit would reload it and lose the number.
   expect(await (await request.get("/")).text()).not.toContain("<form");
 
   await page.goto("/");
@@ -41,7 +41,7 @@ test("a person signs in with a phone number through the page", async ({ page, re
   await expect(number).toBeFocused();
   await page.getByRole("button", { name: "Recevoir le code" }).click();
   await expect(code).toHaveAccessibleDescription(/dans \d+\ssecondes?\./);
-  await expect(code).toHaveAccessibleDescription(/dernier code reçu/);
+  await expect(code).toHaveAccessibleDescription(/dernier code est encore valable/);
   await expect(code).toBeFocused();
 
   // Spaces are allowed, as a pasted Code may have some.
@@ -73,27 +73,24 @@ test("after too many wrong Codes, the page asks for a new one", async ({ page })
   await number.press("Enter");
   const code = page.getByLabel("Code reçu par SMS");
   await code.fill(wrong(await readCode(digits)));
+  const submit = page.getByRole("button", { name: "Se connecter" });
   for (let attempt = 1; attempt <= 3; attempt++) {
-    await answered(page, "verify", () => code.press("Enter"));
+    // A press removes the last error at once, so these cannot pass on the previous attempt.
+    await code.press("Enter");
+    await expect(page.locator("#error")).toHaveText(/Code incorrect/);
+    await expect(submit).toHaveAttribute("aria-disabled", "false");
   }
   await code.press("Enter");
   await expect(number).toHaveAccessibleDescription(/Trop d’essais/);
   await expect(number).toBeFocused();
 });
 
-/** Random, so that a run never meets the Send Limits of another. */
+/** Random, because the two tests share one server and its Send Limits. */
 function randomNumber() {
   return `7${String(randomInt(10_000_000)).padStart(7, "0")}`;
 }
 
 const wrong = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, "0");
-
-/** Waits for the answer, so that the next press is not ignored as a double one. */
-async function answered(page: Page, path: string, action: () => Promise<void>) {
-  const done = page.waitForEvent("requestfinished", (request) => request.url().includes(path));
-  await action();
-  await done;
-}
 
 /** The fake Provider prints every SMS in the app's output. */
 async function readCode(digits: string) {
