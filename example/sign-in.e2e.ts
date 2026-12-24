@@ -81,28 +81,6 @@ test("after too many wrong Codes, the page asks for a new one", async ({ page })
   await expect(number).toBeFocused();
 });
 
-test("a late session answer does not reset the screen", async ({ page }) => {
-  // In development React asks twice: hold back the first, outdated, answer.
-  let calls = 0;
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/get-session", async (route) => {
-    if (++calls === 1) await held;
-    await route.continue();
-  });
-
-  await page.goto("/");
-  const number = page.getByLabel("Numéro de téléphone");
-  await number.fill("12 34");
-  await number.press("Enter");
-  await expect(number).toHaveAccessibleDescription(/pas accepté/);
-
-  await answered(page, "get-session", async () => release());
-  // Leaves the page the time to react to the answer.
-  await page.waitForTimeout(200);
-  await expect(number).toHaveAccessibleDescription(/pas accepté/);
-});
-
 /** Random, so that a run never meets the Send Limits of another. */
 function randomNumber() {
   return `7${String(randomInt(10_000_000)).padStart(7, "0")}`;

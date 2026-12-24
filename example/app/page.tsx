@@ -60,18 +60,16 @@ export default function Page() {
 
   const show = (next: Screen) => setScreen({ focus: true, ...next });
 
-  async function readSession() {
-    const { data, error } = await authClient.getSession();
-    if (error) throw error;
-    setUser(data?.user.phoneNumber ?? "");
-    return Boolean(data);
-  }
-
   useEffect(() => {
     // In development React runs this twice: only the last answer counts.
     let stale = false;
-    readSession()
-      .then((signedIn) => !stale && setScreen({ step: signedIn ? "in" : "number" }))
+    authClient
+      .getSession()
+      .then(({ data }) => {
+        if (stale) return;
+        setUser(data?.user.phoneNumber ?? "");
+        setScreen({ step: data ? "in" : "number" });
+      })
       .catch(() => !stale && setScreen({ step: "number" }));
     return () => {
       stale = true;
@@ -132,7 +130,7 @@ export default function Page() {
       if (!/^\d{6}$/.test(digits)) {
         return show({ step: "code", error: "Saisissez les 6 chiffres du code.", invalid: true });
       }
-      const { error } = await authClient.phoneNumber.verify({ phoneNumber: sentTo!, code: digits });
+      const { data, error } = await authClient.phoneNumber.verify({ phoneNumber: sentTo!, code: digits });
       if (error) {
         // A dead Code leaves nothing to type: go where a new one can be asked for.
         const dead = DEAD_CODE.includes(error.code ?? "");
@@ -140,7 +138,7 @@ export default function Page() {
         const step = dead ? "number" : "code";
         return show({ step, error: message(error), invalid: error.code === "INVALID_OTP" });
       }
-      await readSession();
+      setUser(data.user.phoneNumber ?? "");
       setSentTo(null);
       show({ step: "in" });
     });
