@@ -93,6 +93,51 @@ A Sender Name is what the recipient sees as the author: up to 11 letters, digits
 
 Without one, Orange's default is used. Orange says some countries no longer accept the default, without saying which.
 
+### Balance
+
+`checkBalance()` tells you the SMS left in your Bundles for Burkina Faso and when they expire, so you can buy more before sign-in stops working. It sends no SMS and, unlike a send, is safe to run again.
+
+```js
+// check-balance.mjs
+import { createOrangeSmsProvider } from "better-auth-west-africa/orange";
+import { alertSomeone } from "./alert.mjs"; // your own function
+
+const sms = createOrangeSmsProvider({
+  clientId: process.env.ORANGE_CLIENT_ID,
+  clientSecret: process.env.ORANGE_CLIENT_SECRET,
+});
+
+let balance;
+try {
+  balance = await sms.checkBalance();
+} catch (error) {
+  // A failed check is not a healthy Bundle.
+  await alertSomeone(`SMS Balance check failed: ${error.message}`);
+  process.exit(1);
+}
+
+const { smsLeft, expiresAt, warnings } = balance;
+if (warnings.length) {
+  const date = expiresAt?.toISOString() ?? "none";
+  await alertSomeone(`SMS Bundle: ${warnings.join(", ")}. ${smsLeft} SMS left, expiry: ${date}`);
+}
+```
+
+Run it once a day, for example with cron. Use full paths, because cron has a minimal `PATH`:
+
+```cron
+0 8 * * * cd /path/to/app && /path/to/node --env-file=.env check-balance.mjs
+```
+
+| Warning | Meaning |
+| --- | --- |
+| `LOW` | Fewer than 100 SMS left |
+| `EXPIRES_SOON` | The expiry date is 3 days away or less |
+| `EXPIRED` | Every Bundle has expired |
+| `NO_BUNDLE` | Orange lists no Bundle for Burkina Faso |
+
+A healthy Balance has no warnings. `smsLeft` adds up the Bundles that have not expired, and `expiresAt` is the earliest date among those with SMS left, or among all of them when none has any. It is the latest date when all have expired, and `null` when there is no Bundle.
+
 ## Send limits
 
 Every SMS costs money, so limits are always on. These are the defaults:
@@ -125,14 +170,14 @@ Behind a proxy, set Better Auth's `advanced.ipAddress` so it can find the client
 
 ## Failed sends
 
-The Orange provider rejects with an `SmsError`. It has a `reason`, and the HTTP `status` when Orange answered:
+The Orange provider rejects with an `SmsError`, from `checkBalance()` as from `send`. It has a `reason`, and the HTTP `status` when Orange answered:
 
 | Reason | Meaning |
 | --- | --- |
 | `CREDENTIALS_REFUSED` | Orange refused your client ID, secret or token |
 | `RATE_LIMITED` | Too many requests (Orange allows 5 SMS per second) |
 | `SENDER_NAME_REFUSED` | Usually a Sender Name that Orange has not approved |
-| `REFUSED` | Orange refused for another reason. An empty or expired Bundle most likely shows as this, not confirmed yet |
+| `REFUSED` | Orange refused for another reason. An empty or expired Bundle most likely shows as this, not confirmed yet: check with `checkBalance()` |
 | `TIMEOUT` | No answer within 10 seconds, token included |
 | `NETWORK_ERROR` | The connection to Orange failed |
 | `PROVIDER_ERROR` | Orange had a server error or gave an unusable answer |
