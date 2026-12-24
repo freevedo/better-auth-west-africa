@@ -68,9 +68,14 @@ export default function Page() {
   }
 
   useEffect(() => {
+    // In development React runs this twice: only the last answer counts.
+    let stale = false;
     readSession()
-      .then((signedIn) => setScreen({ step: signedIn ? "in" : "number" }))
-      .catch(() => setScreen({ step: "number" }));
+      .then((signedIn) => !stale && setScreen({ step: signedIn ? "in" : "number" }))
+      .catch(() => !stale && setScreen({ step: "number" }));
+    return () => {
+      stale = true;
+    };
   }, []);
 
   // Every new screen object moves the focus, so the same error twice is announced twice.
@@ -129,8 +134,11 @@ export default function Page() {
       }
       const { error } = await authClient.phoneNumber.verify({ phoneNumber: sentTo!, code: digits });
       if (error) {
-        if (DEAD_CODE.includes(error.code ?? "")) setSentTo(null);
-        return show({ step: "code", error: message(error), invalid: true });
+        // A dead Code leaves nothing to type: go where a new one can be asked for.
+        const dead = DEAD_CODE.includes(error.code ?? "");
+        if (dead) setSentTo(null);
+        const step = dead ? "number" : "code";
+        return show({ step, error: message(error), invalid: error.code === "INVALID_OTP" });
       }
       await readSession();
       setSentTo(null);
@@ -186,7 +194,7 @@ export default function Page() {
       {screen.step === "code" && (
         <form key="code" onSubmit={verifyCode} noValidate>
           <label htmlFor="code">Code reçu par SMS</label>
-          <p id="hint">Code à 6 chiffres envoyé au {sentTo ?? number}.</p>
+          <p id="hint">Code à 6 chiffres envoyé au {sentTo}.</p>
           {/* No maxLength: it would cut a pasted "123 456". */}
           <input
             id="code"
