@@ -1,0 +1,6 @@
+.next/
+next-env.d.ts
+*.sqlite*
+.e2e/
+test-results/
+tsconfig.tsbuildinfo
