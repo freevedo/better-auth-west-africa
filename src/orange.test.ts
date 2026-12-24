@@ -1,6 +1,6 @@
 import { inspect } from "node:util";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { createOrangeSmsProvider, SmsError } from "./orange.js";
+import { type Balance, createOrangeSmsProvider, SmsError } from "./orange.js";
 import type { SmsProvider } from "./sms-provider.js";
 import { setup } from "./test-setup.js";
 
@@ -70,7 +70,7 @@ const provider = (options: { senderAddress?: string; senderName?: string } = {})
 
 const failure = (promise: Promise<unknown>) =>
   promise.then(
-    () => expect.fail("the send succeeded"),
+    () => expect.fail("it succeeded"),
     (error: unknown) => error as SmsError,
   );
 
@@ -496,4 +496,71 @@ describe("an unusable contracts answer", () => {
     expect(error).toMatchObject({ reason: "PROVIDER_ERROR", status: 200 });
     expect(calls).toHaveLength(2);
   });
+});
+
+describe("a failed balance check", () => {
+  it("repeats once with a new token after a 401", async () => {
+    const { calls } = orange(token(), refused(401), token("tok2"), contracts());
+    await expect(provider().checkBalance()).resolves.toMatchObject({ warnings: ["NO_BUNDLE"] });
+    expect(calls).toHaveLength(4);
+    expect(calls[3]?.init.headers).toEqual({ Authorization: "Bearer tok2" });
+  });
+
+  it("gives up after a second 401", async () => {
+    const { calls } = orange(token(), refused(401), token("tok2"), refused(401));
+    const error = await failure(provider().checkBalance());
+    expect(error).toMatchObject({ reason: "CREDENTIALS_REFUSED", status: 401 });
+    expect(calls).toHaveLength(4);
+  });
+
+  it("shares its token with send", async () => {
+    const { calls, tokenRequests } = orange(token(), accepted, contracts());
+    const sms = provider();
+    await sms.send(TO, TEXT);
+    await sms.checkBalance();
+    expect(tokenRequests()).toBe(1);
+    expect(calls).toHaveLength(3);
+  });
+
+  it.each([
+    ["the network fails", networkDown, "NETWORK_ERROR", undefined],
+    ["Orange has a server error", refused(503), "PROVIDER_ERROR", 503],
+    ["Orange limits the rate", refused(429), "RATE_LIMITED", 429],
+    ["Orange answers a 404, which is not NO_BUNDLE", refused(404), "REFUSED", 404],
+    ["a requestError comes, even with a Sender Name", refused(400, { requestError: {} }), "REFUSED", 400],
+  ])("is not repeated when %s", async (_, answer, reason, status) => {
+    const { calls } = orange(token(), answer);
+    const error = await failure(provider({ senderName: "MonApp" }).checkBalance());
+    expect(error).toBeInstanceOf(SmsError);
+    expect(error).toMatchObject({ reason, status });
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each([
+    ["the contracts request", silence],
+    ["the body of the answer", stalledBody(200)],
+  ])("stops after 10 seconds without %s", async (_, answer) => {
+    vi.useFakeTimers();
+    const { calls } = orange(token(), answer);
+    const error = failure(provider().checkBalance());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await error).toMatchObject({ reason: "TIMEOUT", status: undefined });
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each([
+    ["a refusal that echoes the request", refused(400, { message: "tok-secret client-secret-value developer-id-value" })],
+    ["a malformed answer", contracts(contract({ availableUnits: "tok-secret client-secret-value" }))],
+  ])("carries nothing sensitive from %s", async (_, answer) => {
+    orange(token("tok-secret"), answer);
+    const error = await failure(provider().checkBalance());
+    const shown = [inspect(error, { depth: null }), error.stack, error.message].join("\n");
+    for (const secret of ["tok-secret", "client-secret-value", "developer-id-value"]) {
+      expect(shown).not.toContain(secret);
+    }
+  });
+});
+
+it("returns a Balance", () => {
+  expectTypeOf(provider().checkBalance).returns.resolves.toEqualTypeOf<Balance>();
 });
