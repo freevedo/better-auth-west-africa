@@ -1,0 +1,94 @@
+import type { BetterAuthPlugin } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { phoneNumber } from "better-auth/plugins/phone-number";
+import { parsePhoneNumber } from "./phone-number.js";
+import type { SmsProvider } from "./sms-provider.js";
+
+const SEND_TIMEOUT_MS = 10_000;
+
+const ERROR_CODES = {
+  SMS_NOT_SENT: { code: "SMS_NOT_SENT", message: "SMS not sent, try again" },
+} as const;
+
+export type WestAfricaPhoneOptions = {
+  sms: SmsProvider;
+  /** The SMS text. French by default, starting with Better Auth's `appName`. */
+  message?: (data: { appName: string; code: string }) => string;
+};
+
+const frenchMessage = ({ appName, code }: { appName: string; code: string }) =>
+  `${appName} : votre code est ${code}. Ne le partagez avec personne.`;
+
+type StockPlugin = ReturnType<typeof phoneNumber>;
+
+/** Written out because the inferred type cannot be emitted without naming zod internals. */
+type WestAfricaPhonePlugin = Omit<StockPlugin, "endpoints" | "hooks" | "$ERROR_CODES"> & {
+  endpoints: Pick<StockPlugin["endpoints"], "sendPhoneNumberOTP" | "verifyPhoneNumber">;
+  hooks: Pick<NonNullable<BetterAuthPlugin["hooks"]>, "before">;
+  $ERROR_CODES: StockPlugin["$ERROR_CODES"] & typeof ERROR_CODES;
+};
+
+/** Rejects after the timeout. The SMS may still arrive, so never resend automatically. */
+async function sendWithTimeout(sms: SmsProvider, to: string, message: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("SMS provider timed out")), SEND_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([sms.send(to, message), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Better Auth's phone number plugin, limited to Codes by SMS and to Supported Countries. */
+export function westAfricaPhone({
+  sms,
+  message = frenchMessage,
+}: WestAfricaPhoneOptions): WestAfricaPhonePlugin {
+  const base = phoneNumber({
+    phoneNumberValidator: (value) => parsePhoneNumber(value) === value,
+    signUpOnVerification: {
+      getTempEmail: () => `${crypto.randomUUID()}@phone.invalid`,
+      getTempName: () => "",
+    },
+    // shortcut: with `advanced.backgroundTasks` set, Better Auth answers before this ends and only
+    // logs a failure; revisit when the Orange provider lands.
+    async sendOTP({ phoneNumber: to, code }, ctx) {
+      const appName = ctx?.context.appName ?? "Better Auth";
+      try {
+        await sendWithTimeout(sms, to, message({ appName, code }));
+      } catch {
+        // The cause is not logged: a provider's error can contain the number or the Code.
+        ctx?.context.logger.error("The SMS provider failed to send a Code");
+        throw APIError.from("BAD_GATEWAY", ERROR_CODES.SMS_NOT_SENT);
+      }
+    },
+  });
+
+  return {
+    ...base,
+    // Password endpoints are left out: they are more ways to trigger paid SMS.
+    endpoints: {
+      sendPhoneNumberOTP: base.endpoints.sendPhoneNumberOTP,
+      verifyPhoneNumber: base.endpoints.verifyPhoneNumber,
+    },
+    hooks: {
+      before: [
+        ...base.hooks.before,
+        {
+          matcher: (ctx) =>
+            ctx.path === "/phone-number/send-otp" || ctx.path === "/phone-number/verify",
+          handler: createAuthMiddleware(async (ctx) => {
+            const parsed = parsePhoneNumber(ctx.body?.phoneNumber);
+            if (!parsed) {
+              throw APIError.from("BAD_REQUEST", base.$ERROR_CODES.INVALID_PHONE_NUMBER);
+            }
+            return { context: { body: { ...ctx.body, phoneNumber: parsed } } };
+          }),
+        },
+      ],
+    },
+    $ERROR_CODES: { ...base.$ERROR_CODES, ...ERROR_CODES },
+  };
+}
