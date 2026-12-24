@@ -264,7 +264,7 @@ describe("a failed send", () => {
     orange(token("tok-secret"), refused(400, echo));
     const error = await failure(provider({ senderName: "MonApp" }).send(TO, TEXT));
     const shown = [inspect(error, { depth: null }), error.stack, error.message].join("\n");
-    expect(error.message).toBe("SMS not sent: SENDER_NAME_REFUSED (HTTP 400)");
+    expect(error.message).toBe("SMS provider error: SENDER_NAME_REFUSED (HTTP 400)");
     for (const secret of ["70123456", "123456", "tok-secret", "client-secret-value"]) {
       expect(shown).not.toContain(secret);
     }

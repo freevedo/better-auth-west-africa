@@ -20,8 +20,8 @@ export const SMS_ERROR_REASONS = [
 export type SmsErrorReason = (typeof SMS_ERROR_REASONS)[number];
 
 /**
- * A failed send. It carries no cause, URL or Provider text on purpose: any of them can contain the
- * number, the Code or a credential.
+ * A failed request to a Provider, such as a send or a balance check. It carries no cause, URL or
+ * Provider text on purpose: any of them can contain the number, the Code or a credential.
  */
 export class SmsError extends Error {
   override name = "SmsError";
@@ -31,6 +31,6 @@ export class SmsError extends Error {
     /** The HTTP status of the Provider's answer, when there was one. */
     readonly status?: number,
   ) {
-    super(`SMS not sent: ${reason}${status ? ` (HTTP ${status})` : ""}`);
+    super(`SMS provider error: ${reason}${status ? ` (HTTP ${status})` : ""}`);
   }
 }
