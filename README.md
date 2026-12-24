@@ -137,7 +137,7 @@ Create an app on [developer.orange.com](https://developer.orange.com) with the S
 
 ### With Better Auth
 
-In the [quick start](#quick-start)'s `auth.ts`, replace the fake provider and keep everything else:
+In the [quick start](#quick-start)'s `auth.ts`, replace the `better-auth-west-africa` import line and `plugins`, and keep everything else:
 
 ```ts
 // auth.ts: what changes
@@ -267,6 +267,8 @@ Counts are kept in an `smsCounter` table in your database, with phone numbers an
 
 Behind a proxy, Better Auth must be able to find the client's IP address. Without it, all callers it cannot identify share one limit of `perIpPerHour`, which can block real users.
 
+Better Auth reads the address only from headers, so without a proxy that sets one, all callers share one limit. To check after deploying, request a Code and make sure `No trusted client IP` is not in the log.
+
 It reads `x-forwarded-for` by default. If you have a single proxy that overwrites this header with the client's address, you need no setting. If the header holds several addresses, because your proxy appends to it or you have several proxies, list your proxies in `trustedProxies`, otherwise the header is ignored:
 
 ```ts
@@ -321,7 +323,7 @@ If you set Better Auth's `advanced.backgroundTasks`, it answers "code sent" befo
 
 ## Who holds the number
 
-A Code proves who holds the number **now**, not who created the account. Operators give abandoned numbers to new customers (recycled numbers), and a fraudster can get someone's number moved to their own SIM card (SIM swap). Either way, the new holder can sign in to the old account.
+A Code proves who holds the number **now**, not who created the account. Networks give abandoned numbers to new customers (recycled numbers), and a fraudster can get someone's number moved to their own SIM card (SIM swap). Either way, the new holder can sign in to the old account.
 
 Add an extra check before payments, changes to account details and other sensitive actions. Another SMS Code is not an extra check, since it goes to the same number: use something the new holder would not have, such as a PIN chosen earlier.
 

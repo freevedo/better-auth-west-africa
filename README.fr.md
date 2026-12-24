@@ -137,7 +137,7 @@ Créez une application sur [developer.orange.com](https://developer.orange.com) 
 
 ### Avec Better Auth
 
-Dans le `auth.ts` du [démarrage rapide](#démarrage-rapide), remplacez le faux fournisseur et gardez tout le reste :
+Dans le `auth.ts` du [démarrage rapide](#démarrage-rapide), remplacez la ligne d'import de `better-auth-west-africa` et `plugins`, et gardez tout le reste :
 
 ```ts
 // auth.ts: what changes
@@ -267,7 +267,9 @@ Les compteurs sont conservés dans une table `smsCounter` de votre base de donn�
 
 Derrière un proxy, Better Auth doit pouvoir trouver l'adresse IP du client. Sinon, tous les appelants qu'il ne peut pas identifier partagent une seule limite de `perIpPerHour`, ce qui peut bloquer de vrais utilisateurs.
 
-Il lit `x-forwarded-for` par défaut. Si vous avez un seul proxy qui écrase cet en-tête avec l'adresse du client, aucun réglage n'est nécessaire. Si l'en-tête contient plusieurs adresses, parce que votre proxy y ajoute la sienne ou que vous avez plusieurs proxys, indiquez vos proxys dans `trustedProxies`, sinon l'en-tête est ignoré :
+Better Auth lit l'adresse uniquement dans les en-têtes : sans proxy qui en définit un, tous les appelants partagent donc une seule limite. Pour vérifier après le déploiement, demandez un code et assurez-vous que `No trusted client IP` n'apparaît pas dans le journal.
+
+Il lit `x-forwarded-for` par défaut. Si vous avez un seul proxy qui écrase cet en-tête avec l'adresse du client, aucun réglage n'est nécessaire. Si l'en-tête contient plusieurs adresses, parce que votre proxy ajoute l'adresse de l'appelant à la suite de celles déjà présentes, ou que vous avez plusieurs proxys, indiquez vos proxys dans `trustedProxies`, sinon l'en-tête est ignoré :
 
 ```ts
 // auth.ts: inside betterAuth({ … })
@@ -279,7 +281,7 @@ advanced: {
 },
 ```
 
-- `ipAddressHeaders` : n'indiquez que les en-têtes que votre proxy définit, en remplaçant toute valeur du client (ou en y ajoutant, avec `trustedProxies`).
+- `ipAddressHeaders` : n'indiquez que les en-têtes que votre proxy définit, en remplaçant toute valeur du client (ou en la complétant, avec `trustedProxies`).
 - `trustedProxies` : les adresses IP ou les plages CIDR de vos propres proxys, jamais celles de vos clients.
 
 Votre application ne doit être joignable qu'à travers le proxy. Si l'en-tête envoyé par l'appelant passe sans changement, la limite par adresse IP peut être contournée avec une fausse adresse.
@@ -321,7 +323,7 @@ Si vous définissez `advanced.backgroundTasks` de Better Auth, celui-ci répond 
 
 ## Qui détient le numéro
 
-Un code prouve qui détient le numéro **maintenant**, pas qui a créé le compte. Les opérateurs attribuent les numéros abandonnés à de nouveaux clients (numéros recyclés), et un fraudeur peut faire transférer le numéro de quelqu'un sur sa propre carte SIM (« SIM swap »). Dans les deux cas, le nouveau détenteur peut se connecter à l'ancien compte.
+Un code prouve qui détient le numéro **maintenant**, pas qui a créé le compte. Les réseaux attribuent les numéros abandonnés à de nouveaux clients (numéros recyclés), et un fraudeur peut faire transférer le numéro de quelqu'un sur sa propre carte SIM (« SIM swap »). Dans les deux cas, le nouveau détenteur peut se connecter à l'ancien compte.
 
 Ajoutez une vérification supplémentaire avant les paiements, les modifications des informations du compte et les autres actions sensibles. Un autre code par SMS n'est pas une vérification supplémentaire, puisqu'il arrive au même numéro : utilisez quelque chose que le nouveau détenteur n'aurait pas, par exemple un PIN choisi auparavant.
 
