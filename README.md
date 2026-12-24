@@ -2,7 +2,7 @@
 
 Phone number sign-in for West Africa, built on [Better Auth](https://better-auth.com). Users type their number, receive a code by SMS and are signed in. No email or password needed.
 
-> **Not ready for production.** There is no real SMS provider yet, and the package is not on npm. Burkina Faso (+226) is the only supported country.
+> **Not ready for production.** The Orange provider has not been tested with real delivery yet, and the package is not on npm. Burkina Faso (+226) is the only supported country.
 
 ## Usage
 
@@ -37,6 +37,62 @@ await authClient.phoneNumber.verify({ phoneNumber: "70 12 34 56", code: "123456"
 
 A new user gets an empty name and a placeholder email ending in `@phone.invalid`, because Better Auth requires an email. Don't send mail to it.
 
+## Orange Burkina Faso
+
+Create an app on [developer.orange.com](https://developer.orange.com) with the SMS API for Burkina Faso, buy a Bundle, and put the app's credentials in your environment (see [.env.example](.env.example)). Every real send is charged.
+
+### With Better Auth
+
+```ts
+// auth.ts
+import { betterAuth } from "better-auth";
+import { westAfricaPhone } from "better-auth-west-africa";
+import { createOrangeSmsProvider } from "better-auth-west-africa/orange";
+
+export const auth = betterAuth({
+  appName: "MonApp",
+  plugins: [
+    westAfricaPhone({
+      sms: createOrangeSmsProvider({
+        clientId: process.env.ORANGE_CLIENT_ID!,
+        clientSecret: process.env.ORANGE_CLIENT_SECRET!,
+        senderAddress: process.env.ORANGE_SENDER_ADDRESS, // optional
+        senderName: process.env.ORANGE_SENDER_NAME, // optional
+      }),
+    }),
+  ],
+});
+```
+
+### Without Better Auth
+
+`better-auth-west-africa/orange` does not need Better Auth installed. Use it for Codes or any other SMS.
+
+```ts
+import { createOrangeSmsProvider, SmsError } from "better-auth-west-africa/orange";
+
+const sms = createOrangeSmsProvider({
+  clientId: process.env.ORANGE_CLIENT_ID!,
+  clientSecret: process.env.ORANGE_CLIENT_SECRET!,
+});
+
+try {
+  const { reference } = await sms.send("+22670123456", "Votre commande est prête.");
+  // Keep `reference` to match this SMS with its delivery receipt later. It can be missing.
+} catch (error) {
+  if (error instanceof SmsError) console.error(error.reason);
+  else throw error;
+}
+```
+
+The number must look like `+22670123456`: `send` does not check or reformat it. `parsePhoneNumber` does, but it comes from the main `better-auth-west-africa` import, which needs Better Auth.
+
+### Sender Name
+
+A Sender Name is what the recipient sees as the author: up to 11 letters, digits or spaces. To request one, open your app's **Configure** screen on developer.orange.com and choose **Request SN**. Approval takes up to 5 working days, and you must not use the name before then.
+
+Without one, Orange's default is used. Orange says some countries no longer accept the default, without saying which.
+
 ## Send limits
 
 Every SMS costs money, so limits are always on. These are the defaults:
@@ -69,7 +125,23 @@ Behind a proxy, set Better Auth's `advanced.ipAddress` so it can find the client
 
 ## Failed sends
 
-If you set Better Auth's `advanced.backgroundTasks`, it answers "code sent" before the SMS leaves, so users won't see a failed send.
+The Orange provider rejects with an `SmsError`. It has a `reason`, and the HTTP `status` when Orange answered:
+
+| Reason | Meaning |
+| --- | --- |
+| `CREDENTIALS_REFUSED` | Orange refused your client ID, secret or token |
+| `RATE_LIMITED` | Too many requests (Orange allows 5 SMS per second) |
+| `SENDER_NAME_REFUSED` | Usually a Sender Name that Orange has not approved |
+| `REFUSED` | Orange refused for another reason. An empty or expired Bundle most likely shows as this, not confirmed yet |
+| `TIMEOUT` | No answer within 10 seconds, token included |
+| `NETWORK_ERROR` | The connection to Orange failed |
+| `PROVIDER_ERROR` | Orange had a server error or gave an unusable answer |
+
+Don't resend automatically after `TIMEOUT`, `NETWORK_ERROR` or `PROVIDER_ERROR`: the SMS may already be sent and charged.
+
+With Better Auth, the user gets `SMS_NOT_SENT`, and the plugin logs only the reason: never the number, the Code or Orange's answer.
+
+If you set Better Auth's `advanced.backgroundTasks`, it answers "code sent" before the SMS leaves, so users won't see a failed send. The reason is still logged.
 
 ## Development
 
