@@ -88,14 +88,18 @@ async function refusal(
   return new SmsError(reason, status);
 }
 
-function toBalance(contracts: any[]): Balance {
+/** The Balance in Orange's contracts answer, or nothing when the answer is unusable. */
+function toBalance(contracts: any): Balance | undefined {
+  if (!Array.isArray(contracts) || !contracts.every((c) => typeof c?.country === "string")) return;
   const now = Date.now();
   const ours = contracts
     .filter((contract) => contract.country === "BFA")
     .map(({ availableUnits, expirationDate, status }) => {
-      const expiresAt = Date.parse(expirationDate);
+      // No conversion of either: Number(null) is 0, and Date.parse(2027) is a date.
+      const expiresAt = typeof expirationDate === "string" ? Date.parse(expirationDate) : NaN;
       return { units: availableUnits, expiresAt, expired: status === "EXPIRED" || expiresAt <= now };
     });
+  if (!ours.every((c) => Number.isFinite(c.units) && Number.isFinite(c.expiresAt))) return;
   if (!ours.length) return { smsLeft: 0, expiresAt: null, warnings: ["NO_BUNDLE"] };
 
   const valid = ours.filter((contract) => !contract.expired);
@@ -221,7 +225,9 @@ export function createOrangeSmsProvider({
       return withDeadline(async (signal) => {
         const url = `${API}/sms/admin/v1/contracts?country=BFA`;
         const response = await authorized(url, { method: "GET" }, signal);
-        return toBalance(await readJson(response, signal));
+        const balance = toBalance(await readJson(response, signal));
+        if (!balance) throw new SmsError("PROVIDER_ERROR", response.status);
+        return balance;
       });
     },
   };

@@ -466,3 +466,34 @@ describe("a Balance from several contracts", () => {
     await expect(balanceFor(...list)).resolves.toStrictEqual(balance);
   });
 });
+
+describe("an unusable contracts answer", () => {
+  const body =
+    (value: unknown): Answer =>
+    () =>
+      Response.json(value);
+
+  it.each([
+    ["not an array", body({ contracts: [] })],
+    ["a null element", body([null])],
+    ["an element without a country", body([contract({ country: undefined })])],
+    ["null units", body([contract({ availableUnits: null })])],
+    ["units as a string", body([contract({ availableUnits: "500" })])],
+    ["missing units", body([contract({ availableUnits: undefined })])],
+    ["a null date", body([contract({ expirationDate: null })])],
+    ["an invalid date", body([contract({ expirationDate: "not a date" })])],
+    ["a missing date", body([contract({ expirationDate: undefined })])],
+    ["a date that is a number", body([contract({ expirationDate: 2027 })])],
+    [
+      "a broken expired contract beside a good one",
+      body([contract(), contract({ status: "EXPIRED", availableUnits: null })]),
+    ],
+    ["unreadable", () => new Response("<html>")],
+  ])("is a PROVIDER_ERROR when it is %s", async (_, answer) => {
+    const { calls } = orange(token(), answer);
+    const error = await failure(provider().checkBalance());
+    expect(error).toBeInstanceOf(SmsError);
+    expect(error).toMatchObject({ reason: "PROVIDER_ERROR", status: 200 });
+    expect(calls).toHaveLength(2);
+  });
+});
