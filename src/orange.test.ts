@@ -167,6 +167,17 @@ describe("the access token", () => {
     expect(calls[3]?.init.headers).toMatchObject({ Authorization: "Bearer tok2" });
   });
 
+  it("is replaced when a cached one is refused on a later send", async () => {
+    const { calls, tokenRequests } = orange(token(), accepted, refused(401), token("tok2"), accepted);
+    const sms = provider();
+    await sms.send(TO, TEXT);
+
+    await expect(sms.send(TO, TEXT)).resolves.toEqual({ reference: REFERENCE });
+
+    expect(tokenRequests()).toBe(2);
+    expect(calls[4]?.init.headers).toMatchObject({ Authorization: "Bearer tok2" });
+  });
+
   it("is not asked for a third time when the new one is refused too", async () => {
     const { calls } = orange(token(), refused(401), token("tok2"), refused(401));
     const error = await failure(provider().send(TO, TEXT));
