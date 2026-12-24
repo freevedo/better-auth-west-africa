@@ -1,0 +1,59 @@
+# Release on every push to main, if the commits since the last tag call for one.
+#
+#   1. CI (typecheck, tests and build) must pass.
+#   2. python-semantic-release reads the conventional commits since the last tag, sets the
+#      version in package.json, writes CHANGELOG.md, commits, tags vX.Y.Z and creates the
+#      GitHub release, all with the built-in GITHUB_TOKEN.
+#
+# Config: releaserc.toml. Rules: "Releases" in README.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    # A called workflow cannot get more than its caller grants, even for jobs it skips
+    # (ci.yml's pr-title job asks for pull-requests: read).
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Version, tag and changelog
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+          # PSR pushes with its own github_token (token in the remote URL), not with these credentials.
+          persist-credentials: false
+
+      # Keep PSR on a real branch (not a detached HEAD), pinned to the commit CI tested.
+      - name: Pin the branch to the commit that was tested
+        env:
+          SHA: ${{ github.sha }}
+        run: git reset --hard "$SHA"
+
+      - name: Semantic release
+        uses: python-semantic-release/python-semantic-release@b700dbeb1f431a0fcc30a79f3f0869407fe07278 # v10.7.0
+        with:
+          config_file: releaserc.toml
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          git_committer_name: github-actions[bot]
+          git_committer_email: 41898282+github-actions[bot]@users.noreply.github.com

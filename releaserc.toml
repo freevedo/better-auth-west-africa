@@ -1,0 +1,25 @@
+# Release configuration for python-semantic-release (runs in the action's container only;
+# nothing from it enters the package). See "Releases" in README.md.
+[semantic_release]
+version_variables = ["package.json:version"]
+tag_format = "v{version}"
+commit_parser = "conventional"
+allow_zero_version = true
+major_on_zero = false
+# [skip ci]: a push made with GITHUB_TOKEN starts no workflows anyway; the marker keeps that
+# true if a separate token is used later.
+commit_message = "chore(release): v{version} [skip ci]"
+
+[semantic_release.commit_parser_options]
+# The PR description becomes the commit body, and its bullets must not count as commits.
+parse_squash_commits = false
+
+[semantic_release.branches.main]
+match = "main"
+prerelease = false
+
+[semantic_release.changelog]
+exclude_commit_patterns = ['^chore\(release\)']
+
+[semantic_release.changelog.default_templates]
+changelog_file = "CHANGELOG.md"
