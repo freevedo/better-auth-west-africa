@@ -42,9 +42,9 @@ export type OrangeSmsProvider = {
   checkBalance(): Promise<Balance>;
 };
 
-type Request = { method: "GET" | "POST"; headers?: Record<string, string>; body?: string };
+type HttpRequest = { method: "GET" | "POST"; headers?: Record<string, string>; body?: string };
 
-async function call(url: string, init: Request, signal: AbortSignal) {
+async function call(url: string, init: HttpRequest, signal: AbortSignal) {
   try {
     // Following a 307 or 308 would repeat the POST, and could send the SMS twice.
     return await fetch(url, { ...init, signal, redirect: "manual" });
@@ -165,7 +165,7 @@ export function createOrangeSmsProvider({
   /** A request with the token. Resolves to a 2xx answer, or rejects with an SmsError. */
   async function authorized(
     url: string,
-    init: Request,
+    init: HttpRequest,
     signal: AbortSignal,
     specificReason?: (status: number, body: any) => SmsErrorReason | false | undefined,
   ) {
@@ -195,7 +195,7 @@ export function createOrangeSmsProvider({
   }
 
   return {
-    send(to, message) {
+    async send(to, message) {
       const body = JSON.stringify({
         outboundSMSMessageRequest: {
           address: `tel:${to}`,

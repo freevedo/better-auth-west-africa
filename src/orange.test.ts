@@ -449,6 +449,11 @@ describe("a Balance from several contracts", () => {
       { smsLeft: 150, expiresAt: new Date(NEXT_MONTH), warnings: [] },
     ],
     [
+      "ignores one marked EXPIRED despite a future date",
+      [contract({ availableUnits: 900, status: "EXPIRED" }), contract({ availableUnits: 150 })],
+      { smsLeft: 150, expiresAt: new Date(NEXT_MONTH), warnings: [] },
+    ],
+    [
       "takes the earliest date when none has SMS left",
       [contract({ availableUnits: 0 }), contract({ availableUnits: 0, expirationDate: soon })],
       { smsLeft: 0, expiresAt: new Date(soon), warnings: ["LOW", "EXPIRES_SOON"] },
@@ -539,15 +544,16 @@ describe("a failed balance check", () => {
   });
 
   it.each([
-    ["the contracts request", silence],
-    ["the body of the answer", stalledBody(200)],
-  ])("stops after 10 seconds without %s", async (_, answer) => {
+    ["the token request", [silence], 1],
+    ["the contracts request", [token(), silence], 2],
+    ["the body of the answer", [token(), stalledBody(200)], 2],
+  ])("stops after 10 seconds without %s", async (_, answers, requests) => {
     vi.useFakeTimers();
-    const { calls } = orange(token(), answer);
+    const { calls } = orange(...answers);
     const error = failure(provider().checkBalance());
     await vi.advanceTimersByTimeAsync(10_000);
     expect(await error).toMatchObject({ reason: "TIMEOUT", status: undefined });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(requests);
   });
 
   it.each([

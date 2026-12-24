@@ -136,7 +136,7 @@ Run it once a day, for example with cron. Use full paths, because cron has a min
 | `EXPIRED` | Every Bundle has expired |
 | `NO_BUNDLE` | Orange lists no Bundle for Burkina Faso |
 
-A healthy Balance has no warnings. `smsLeft` adds up the Bundles that have not expired, and `expiresAt` is the earliest date among those with SMS left. It is the latest date when all have expired, and `null` when there is no Bundle.
+A healthy Balance has no warnings. `smsLeft` adds up the Bundles that have not expired, and `expiresAt` is the earliest date among those with SMS left, or among all of them when none has any. It is the latest date when all have expired, and `null` when there is no Bundle.
 
 ## Send limits
 
@@ -170,7 +170,7 @@ Behind a proxy, set Better Auth's `advanced.ipAddress` so it can find the client
 
 ## Failed sends
 
-The Orange provider rejects with an `SmsError`. It has a `reason`, and the HTTP `status` when Orange answered:
+The Orange provider rejects with an `SmsError`, from `checkBalance()` as from `send`. It has a `reason`, and the HTTP `status` when Orange answered:
 
 | Reason | Meaning |
 | --- | --- |
