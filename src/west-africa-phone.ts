@@ -1,12 +1,22 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { phoneNumber } from "better-auth/plugins/phone-number";
+import { counterSchema } from "./counter.js";
 import { parsePhoneNumber } from "./phone-number.js";
+import {
+  enforceSendLimits,
+  LIMIT_ERROR_CODES,
+  resolveLimits,
+  type SendLimits,
+} from "./send-limits.js";
 import type { SmsProvider } from "./sms-provider.js";
 
 const SEND_TIMEOUT_MS = 10_000;
 
+const SEND_PATH = "/phone-number/send-otp";
+
 const ERROR_CODES = {
+  ...LIMIT_ERROR_CODES,
   SMS_NOT_SENT: { code: "SMS_NOT_SENT", message: "SMS not sent, try again" },
 } as const;
 
@@ -14,6 +24,9 @@ export type WestAfricaPhoneOptions = {
   sms: SmsProvider;
   /** The SMS text. French by default, starting with Better Auth's `appName`. */
   message?: (data: { appName: string; code: string }) => string;
+  limits?: Partial<SendLimits>;
+  /** Called once when the day's last SMS is used, so you can alert someone. */
+  onDailyCapReached?: () => void | Promise<void>;
 };
 
 const frenchMessage = ({ appName, code }: { appName: string; code: string }) =>
@@ -22,9 +35,10 @@ const frenchMessage = ({ appName, code }: { appName: string; code: string }) =>
 type StockPlugin = ReturnType<typeof phoneNumber>;
 
 /** Written out because the inferred type cannot be emitted without naming zod internals. */
-type WestAfricaPhonePlugin = Omit<StockPlugin, "endpoints" | "hooks" | "$ERROR_CODES"> & {
+type WestAfricaPhonePlugin = Omit<StockPlugin, "endpoints" | "hooks" | "schema" | "$ERROR_CODES"> & {
   endpoints: Pick<StockPlugin["endpoints"], "sendPhoneNumberOTP" | "verifyPhoneNumber">;
   hooks: Pick<NonNullable<BetterAuthPlugin["hooks"]>, "before">;
+  schema: StockPlugin["schema"] & typeof counterSchema;
   $ERROR_CODES: StockPlugin["$ERROR_CODES"] & typeof ERROR_CODES;
 };
 
@@ -45,7 +59,10 @@ async function sendWithTimeout(sms: SmsProvider, to: string, message: string) {
 export function westAfricaPhone({
   sms,
   message = frenchMessage,
+  limits: customLimits,
+  onDailyCapReached,
 }: WestAfricaPhoneOptions): WestAfricaPhonePlugin {
+  const limits = resolveLimits(customLimits);
   const base = phoneNumber({
     phoneNumberValidator: (value) => parsePhoneNumber(value) === value,
     signUpOnVerification: {
@@ -77,18 +94,21 @@ export function westAfricaPhone({
       before: [
         ...base.hooks.before,
         {
-          matcher: (ctx) =>
-            ctx.path === "/phone-number/send-otp" || ctx.path === "/phone-number/verify",
+          matcher: (ctx) => ctx.path === SEND_PATH || ctx.path === "/phone-number/verify",
           handler: createAuthMiddleware(async (ctx) => {
             const parsed = parsePhoneNumber(ctx.body?.phoneNumber);
             if (!parsed) {
               throw APIError.from("BAD_REQUEST", base.$ERROR_CODES.INVALID_PHONE_NUMBER);
+            }
+            if (ctx.path === SEND_PATH) {
+              await enforceSendLimits(ctx, parsed, limits, onDailyCapReached);
             }
             return { context: { body: { ...ctx.body, phoneNumber: parsed } } };
           }),
         },
       ],
     },
+    schema: { ...base.schema, ...counterSchema },
     $ERROR_CODES: { ...base.$ERROR_CODES, ...ERROR_CODES },
   };
 }
