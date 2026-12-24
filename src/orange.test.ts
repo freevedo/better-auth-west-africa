@@ -9,6 +9,9 @@ const TEXT = "Code 123456";
 const TOKEN_URL = "https://api.orange.com/oauth/v3/token";
 const SEND_URL = "https://api.orange.com/smsmessaging/v1/outbound/tel%3A%2B2260000/requests";
 const REFERENCE = `${SEND_URL}/ref-1`;
+const CONTRACTS_URL = "https://api.orange.com/sms/admin/v1/contracts?country=BFA";
+const NOW = "2026-03-10T12:00:00.000Z";
+const NEXT_MONTH = "2026-04-10T12:00:00.000Z";
 const credentials = { clientId: "id", clientSecret: "client-secret-value" };
 
 /** One simulated answer: a response, a network failure or silence. */
@@ -45,7 +48,10 @@ function orange(...answers: Answer[]) {
   const calls: { url: string; init: RequestInit }[] = [];
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
     calls.push({ url, init });
-    const known = url === TOKEN_URL || url.startsWith("https://api.orange.com/smsmessaging/");
+    const known =
+      url === TOKEN_URL ||
+      url === CONTRACTS_URL ||
+      url.startsWith("https://api.orange.com/smsmessaging/");
     const answer = known ? answers.shift() : undefined;
     if (!answer) throw new Error(`unexpected fetch: ${url}`);
     return new Promise<Response>((resolve, reject) => {
@@ -67,6 +73,31 @@ const failure = (promise: Promise<unknown>) =>
     () => expect.fail("the send succeeded"),
     (error: unknown) => error as SmsError,
   );
+
+/** One element of Orange's contracts answer. */
+const contract = (fields: Record<string, unknown> = {}) => ({
+  id: "contract-1",
+  type: "SELFSERVICE",
+  developerId: "developer-id-value",
+  country: "BFA",
+  offerName: "SMS_OCB",
+  availableUnits: 500,
+  status: "ACTIVE",
+  expirationDate: NEXT_MONTH,
+  ...fields,
+});
+const contracts =
+  (...list: unknown[]): Answer =>
+  () =>
+    Response.json(list);
+
+/** The Balance at NOW when Orange lists these contracts. */
+function balanceFor(...list: unknown[]) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(NOW));
+  orange(token(), contracts(...list));
+  return provider().checkBalance();
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -297,4 +328,141 @@ it("tells the user the Code was sent when Orange accepts it but its answer stall
 it("is a Provider whose send returns the reference", () => {
   expectTypeOf(provider()).toExtend<SmsProvider>();
   expectTypeOf(provider().send).returns.resolves.toEqualTypeOf<{ reference?: string }>();
+});
+
+describe("a balance check", () => {
+  it("returns the SMS left and the expiry date, asking Orange with a bare GET", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(NOW));
+    const { calls } = orange(token(), contracts(contract()));
+
+    await expect(provider().checkBalance()).resolves.toStrictEqual({
+      smsLeft: 500,
+      expiresAt: new Date(NEXT_MONTH),
+      warnings: [],
+    });
+
+    expect(calls.map((call) => call.url)).toEqual([TOKEN_URL, CONTRACTS_URL]);
+    expect(calls[1]?.init.method).toBe("GET");
+    expect(calls[1]?.init.body).toBeUndefined();
+    expect(calls[1]?.init.headers).toEqual({ Authorization: "Bearer tok" });
+    expect(calls[1]?.init.redirect).toBe("manual");
+  });
+});
+
+describe("a Balance warning", () => {
+  it.each([
+    [100, []],
+    [99, ["LOW"]],
+    [0, ["LOW"]],
+  ])("for %i SMS left is %j", async (availableUnits, warnings) => {
+    await expect(balanceFor(contract({ availableUnits }))).resolves.toStrictEqual({
+      smsLeft: availableUnits,
+      expiresAt: new Date(NEXT_MONTH),
+      warnings,
+    });
+  });
+
+  it.each([
+    ["just inside 3 days", "2026-03-13T11:59:59.999Z", ["EXPIRES_SOON"]],
+    ["in exactly 3 days", "2026-03-13T12:00:00.000Z", ["EXPIRES_SOON"]],
+    ["just after 3 days", "2026-03-13T12:00:00.001Z", []],
+  ])("for a Bundle that expires %s is %j", async (_, expirationDate, warnings) => {
+    await expect(balanceFor(contract({ expirationDate }))).resolves.toStrictEqual({
+      smsLeft: 500,
+      expiresAt: new Date(expirationDate),
+      warnings,
+    });
+  });
+
+  it("can be both at once", async () => {
+    const balance = balanceFor(
+      contract({ availableUnits: 5, expirationDate: "2026-03-11T12:00:00.000Z" }),
+    );
+    await expect(balance).resolves.toMatchObject({ warnings: ["LOW", "EXPIRES_SOON"] });
+  });
+});
+
+describe("a Balance with no usable Bundle", () => {
+  it.each([
+    ["Orange lists no contract", []],
+    ["there are only other countries", [contract({ country: "CIV" }), contract({ country: "SEN" })]],
+  ])("is NO_BUNDLE when %s", async (_, list) => {
+    await expect(balanceFor(...list)).resolves.toStrictEqual({
+      smsLeft: 0,
+      expiresAt: null,
+      warnings: ["NO_BUNDLE"],
+    });
+  });
+
+  it.each([
+    ["expires right now", NOW, "ACTIVE"],
+    ["is past its date", "2026-03-01T12:00:00.000Z", "ACTIVE"],
+    ["has the EXPIRED status despite a future date", NEXT_MONTH, "EXPIRED"],
+  ])("is EXPIRED when the Bundle %s", async (_, expirationDate, status) => {
+    await expect(balanceFor(contract({ expirationDate, status }))).resolves.toStrictEqual({
+      smsLeft: 0,
+      expiresAt: new Date(expirationDate),
+      warnings: ["EXPIRED"],
+    });
+  });
+
+  it("is not caused by an unknown status: the date and units decide", async () => {
+    await expect(balanceFor(contract({ status: "SUSPENDED" }))).resolves.toMatchObject({
+      smsLeft: 500,
+      warnings: [],
+    });
+  });
+});
+
+describe("a Balance from several contracts", () => {
+  const soon = "2026-03-12T12:00:00.000Z";
+  const past = "2026-03-01T12:00:00.000Z";
+
+  it.each([
+    [
+      "reports only Burkina Faso",
+      [
+        contract({ country: "CIV", availableUnits: 9000, expirationDate: soon }),
+        contract({ availableUnits: 200 }),
+        contract({ country: "SEN", availableUnits: null, expirationDate: null }),
+      ],
+      { smsLeft: 200, expiresAt: new Date(NEXT_MONTH), warnings: [] },
+    ],
+    [
+      "adds the SMS left and takes the earliest date",
+      [contract({ availableUnits: 60 }), contract({ availableUnits: 70, expirationDate: soon })],
+      { smsLeft: 130, expiresAt: new Date(soon), warnings: ["EXPIRES_SOON"] },
+    ],
+    [
+      "ignores an expired one",
+      [contract({ availableUnits: 900, expirationDate: past }), contract({ availableUnits: 150 })],
+      { smsLeft: 150, expiresAt: new Date(NEXT_MONTH), warnings: [] },
+    ],
+    [
+      "ignores the date of an empty one, and negative units",
+      [
+        contract({ availableUnits: 0, expirationDate: soon }),
+        contract({ availableUnits: -20, expirationDate: soon }),
+        contract({ availableUnits: 150 }),
+      ],
+      { smsLeft: 150, expiresAt: new Date(NEXT_MONTH), warnings: [] },
+    ],
+    [
+      "takes the earliest date when none has SMS left",
+      [contract({ availableUnits: 0 }), contract({ availableUnits: 0, expirationDate: soon })],
+      { smsLeft: 0, expiresAt: new Date(soon), warnings: ["LOW", "EXPIRES_SOON"] },
+    ],
+    [
+      "gives the latest date when all have expired",
+      [
+        contract({ expirationDate: "2026-02-01T12:00:00.000Z" }),
+        contract({ expirationDate: past }),
+        contract({ expirationDate: "2026-01-01T12:00:00.000Z" }),
+      ],
+      { smsLeft: 0, expiresAt: new Date(past), warnings: ["EXPIRED"] },
+    ],
+  ])("%s", async (_, list, balance) => {
+    await expect(balanceFor(...list)).resolves.toStrictEqual(balance);
+  });
 });

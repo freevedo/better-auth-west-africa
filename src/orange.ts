@@ -9,6 +9,8 @@ const API = "https://api.orange.com";
 const DEFAULT_SENDER_ADDRESS = "tel:+2260000";
 const TIMEOUT_MS = 10_000;
 const TOKEN_MARGIN_MS = 60_000;
+const LOW_SMS = 100;
+const EXPIRES_SOON_MS = 3 * 24 * 60 * 60 * 1000;
 
 export type OrangeSmsOptions = {
   clientId: string;
@@ -19,12 +21,25 @@ export type OrangeSmsOptions = {
   senderName?: string;
 };
 
+export type Balance = {
+  smsLeft: number;
+  /** null when there is no Bundle. */
+  expiresAt: Date | null;
+  warnings: BalanceWarning[];
+};
+export type BalanceWarning = "LOW" | "EXPIRES_SOON" | "EXPIRED" | "NO_BUNDLE";
+
 export type OrangeSmsProvider = {
   /**
    * Sends to a number like "+22670123456" and returns Orange's reference for the SMS, when it gives
    * one. Rejects with an SmsError.
    */
   send(to: string, message: string): Promise<{ reference?: string }>;
+  /**
+   * The Balance for Burkina Faso. It sends no SMS, so it is safe to run again. Rejects with an
+   * SmsError.
+   */
+  checkBalance(): Promise<Balance>;
 };
 
 type Request = { method: "GET" | "POST"; headers?: Record<string, string>; body?: string };
@@ -71,6 +86,32 @@ async function refusal(
         ? "PROVIDER_ERROR"
         : specificReason(body) || "REFUSED";
   return new SmsError(reason, status);
+}
+
+function toBalance(contracts: any[]): Balance {
+  const now = Date.now();
+  const ours = contracts
+    .filter((contract) => contract.country === "BFA")
+    .map(({ availableUnits, expirationDate, status }) => {
+      const expiresAt = Date.parse(expirationDate);
+      return { units: availableUnits, expiresAt, expired: status === "EXPIRED" || expiresAt <= now };
+    });
+  if (!ours.length) return { smsLeft: 0, expiresAt: null, warnings: ["NO_BUNDLE"] };
+
+  const valid = ours.filter((contract) => !contract.expired);
+  if (!valid.length) {
+    const latest = Math.max(...ours.map((contract) => contract.expiresAt));
+    return { smsLeft: 0, expiresAt: new Date(latest), warnings: ["EXPIRED"] };
+  }
+
+  const stocked = valid.filter((contract) => contract.units > 0);
+  const smsLeft = stocked.reduce((sum, contract) => sum + contract.units, 0);
+  // An empty Bundle's date says nothing about the SMS still to send.
+  const earliest = Math.min(...(stocked.length ? stocked : valid).map((c) => c.expiresAt));
+  const warnings: BalanceWarning[] = [];
+  if (smsLeft < LOW_SMS) warnings.push("LOW");
+  if (earliest - now <= EXPIRES_SOON_MS) warnings.push("EXPIRES_SOON");
+  return { smsLeft, expiresAt: new Date(earliest), warnings };
 }
 
 /** Sends SMS through the Orange SMS API. */
@@ -174,6 +215,13 @@ export function createOrangeSmsProvider({
         const answer = await response.json().catch(() => null);
         const reference = answer?.outboundSMSMessageRequest?.resourceURL;
         return typeof reference === "string" ? { reference } : {};
+      });
+    },
+    checkBalance() {
+      return withDeadline(async (signal) => {
+        const url = `${API}/sms/admin/v1/contracts?country=BFA`;
+        const response = await authorized(url, { method: "GET" }, signal);
+        return toBalance(await readJson(response, signal));
       });
     },
   };
