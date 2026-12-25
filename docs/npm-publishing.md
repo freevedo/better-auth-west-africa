@@ -16,12 +16,17 @@ Follow this order.
    pnpm build
    npm login
    npm publish --dry-run
+   ```
+
+   The dry run should list only `dist`, `LICENSE`, the two READMEs and `package.json`. If so, publish:
+
+   ```bash
    npm publish
    ```
 
-   The dry run should list only `dist`, `LICENSE`, the two READMEs and `package.json`. Then check with `npm view better-auth-west-africa version` and look at the package page.
+   Then check with `npm view better-auth-west-africa version` and look at the package page.
 
-3. Wait until a `fix:` or `feat:` PR is ready to merge: npm drops a new trusted publisher unless its first publish succeeds within 2 days (if it does, delete it and create it again). On npmjs.com, open the package settings, then **Trusted publisher**, **GitHub Actions**:
+3. Wait until a `fix:` or `feat:` PR is ready to merge: a new trusted publisher expires unless its first publish succeeds within 2 days. If it expires, delete it and create it again. On npmjs.com, open the package settings, then **Trusted publisher**, **GitHub Actions**:
    - user: `freevedo`
    - repository: `better-auth-west-africa`
    - workflow filename: `release.yml`
