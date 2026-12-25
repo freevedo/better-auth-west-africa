@@ -96,7 +96,7 @@ jobs:
         # If the check fails for a network reason, publishing is safe: npm never overwrites a version.
         run: |
           version="${TAG#v}"
-          if curl -sf -o /dev/null "https://registry.npmjs.org/better-auth-west-africa/$version"; then
+          if curl -sf --retry 3 -o /dev/null "https://registry.npmjs.org/better-auth-west-africa/$version"; then
             echo "better-auth-west-africa $version is already on npm."
             exit 0
           fi
