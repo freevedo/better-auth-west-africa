@@ -4,7 +4,7 @@
 
 Phone number sign-in for West Africa, built on [Better Auth](https://better-auth.com). Users type their number, receive a code by SMS and are signed in. No email or password needed.
 
-> **Not ready for production.** The Orange provider has not been tested with real delivery yet, and the package is not on npm. Burkina Faso (+226) is the only supported country.
+> **Early version.** Codes have been delivered on Orange, Moov and Telecel, but with only a few messages: arrival rate and delay are not measured. The package is not on npm. Burkina Faso (+226) is the only supported country.
 
 To try it without an SMS or an Orange account, run the [example app](example/README.md).
 

@@ -4,7 +4,7 @@
 
 Connexion par numéro de téléphone pour l'Afrique de l'Ouest, construite sur [Better Auth](https://better-auth.com). Les utilisateurs saisissent leur numéro, reçoivent un code par SMS et sont connectés. Ni e-mail ni mot de passe.
 
-> **Pas prêt pour la production.** Le fournisseur Orange n'a pas encore été testé avec une livraison réelle, et le paquet n'est pas sur npm. Le Burkina Faso (+226) est le seul pays pris en charge.
+> **Version préliminaire.** Des codes sont bien arrivés chez Orange, Moov et Telecel, mais avec quelques messages seulement : le taux d'arrivée et le délai ne sont pas mesurés. Le paquet n'est pas sur npm. Le Burkina Faso (+226) est le seul pays pris en charge.
 
 Pour essayer sans SMS ni compte Orange, lancez l'[application d'exemple](example/README.md) (en anglais).
 
