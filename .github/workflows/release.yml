@@ -4,8 +4,11 @@
 #   2. python-semantic-release reads the conventional commits since the last tag, sets the
 #      version in package.json, writes CHANGELOG.md, commits, tags vX.Y.Z and creates the
 #      GitHub release, all with the built-in GITHUB_TOKEN.
+#   3. If the NPM_PUBLISH variable is "true", the latest release is published to npm with
+#      trusted publishing (OIDC, no npm token), unless npm already has that version.
 #
-# Config: releaserc.toml. Rules: "Releases" in README.md.
+# The filename release.yml is registered at npm as the trusted publisher: don't rename it.
+# Config: releaserc.toml. Rules: "Releases" in README.md. npm setup: docs/npm-publishing.md.
 name: Release
 
 on:
@@ -36,6 +39,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    outputs:
+      # The current tag, even when this run makes no release. Empty off main.
+      tag: ${{ steps.semantic.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,9 +57,47 @@ jobs:
         run: git reset --hard "$SHA"
 
       - name: Semantic release
+        id: semantic
         uses: python-semantic-release/python-semantic-release@b700dbeb1f431a0fcc30a79f3f0869407fe07278 # v10.7.0
         with:
           config_file: releaserc.toml
           github_token: ${{ secrets.GITHUB_TOKEN }}
           git_committer_name: github-actions[bot]
           git_committer_email: 41898282+github-actions[bot]@users.noreply.github.com
+
+  publish:
+    name: Publish to npm
+    needs: release
+    # Off until npm is set up (docs/npm-publishing.md), so releases stay green before that.
+    # Runs without a new release too: a later run publishes a version whose publish failed.
+    if: vars.NPM_PUBLISH == 'true' && needs.release.outputs.tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ needs.release.outputs.tag }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # Node 24 brings an npm new enough for trusted publishing (11.5.1 or later).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Publish, unless npm already has this version
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+        # If the check fails for a network reason, publishing is safe: npm never overwrites a version.
+        run: |
+          version="${TAG#v}"
+          if curl -sf -o /dev/null "https://registry.npmjs.org/better-auth-west-africa/$version"; then
+            echo "better-auth-west-africa $version is already on npm."
+            exit 0
+          fi
+          npm publish
