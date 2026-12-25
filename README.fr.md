@@ -4,41 +4,25 @@
 
 Connexion par numéro de téléphone pour l'Afrique de l'Ouest, construite sur [Better Auth](https://better-auth.com). Les utilisateurs saisissent leur numéro, reçoivent un code par SMS et sont connectés. Ni e-mail ni mot de passe.
 
-> **Pas prêt pour la production.** Le fournisseur Orange n'a pas encore été testé avec une livraison réelle, et le paquet n'est pas sur npm. Le Burkina Faso (+226) est le seul pays pris en charge.
+> **Version préliminaire.** Des codes sont bien arrivés chez Orange, Moov et Telecel, mais avec quelques messages seulement : le taux d'arrivée et le délai ne sont pas mesurés. Le Burkina Faso (+226) est le seul pays pris en charge.
 
 Pour essayer sans SMS ni compte Orange, lancez l'[application d'exemple](example/README.md) (en anglais).
 
 ## Démarrage rapide
 
-De zéro à une connexion qui fonctionne sur votre machine, avec un faux fournisseur qui affiche le code au lieu d'envoyer un SMS. Il vous faut git, Node 24, pnpm (uniquement pour construire le paquet) et curl.
-
-### Construire le paquet
-
-Le paquet n'est pas sur npm, construisez-le donc une fois :
-
-```bash
-git clone https://github.com/freevedo/better-auth-west-africa.git
-cd better-auth-west-africa
-pnpm install
-pnpm build
-pnpm pack --out better-auth-west-africa.tgz
-cd ..
-```
+De zéro à une connexion qui fonctionne sur votre machine, avec un faux fournisseur qui affiche le code au lieu d'envoyer un SMS. Il vous faut Node 24 et curl.
 
 ### Créer l'application
 
-Créez une application vide à côté du clone :
+Créez une application vide :
 
 ```bash
 mkdir my-app
 cd my-app
 npm init -y
 npm pkg set type=module
-cp ../better-auth-west-africa/better-auth-west-africa.tgz .
-npm install "better-auth@~1.7.32" ./better-auth-west-africa.tgz
+npm install "better-auth@~1.7.32" better-auth-west-africa
 ```
-
-Committez `better-auth-west-africa.tgz` avec votre application, sinon vos serveurs et votre CI ne pourront pas l'installer. À chaque nouvelle version, refaites la construction et la copie, puis relancez `npm install ./better-auth-west-africa.tgz`. L'installation directe depuis GitHub ne fonctionne pas : le dépôt ne contient pas les fichiers construits.
 
 Créez ces deux fichiers dans `my-app` :
 
@@ -376,7 +360,7 @@ Le vocabulaire du projet est dans [GLOSSARY.md](GLOSSARY.md), les décisions son
 
 ## Versions
 
-Chaque fusion dans `main` lance la CI. Si elle réussit, une version est publiée quand les commits depuis le dernier tag le justifient : la version dans `package.json` et le fichier `CHANGELOG.md` sont mis à jour, puis le tag `vX.Y.Z` et une release GitHub sont créés. Les versions sont publiées uniquement sur GitHub pour le moment, pas sur npm.
+Chaque fusion dans `main` lance la CI. Si elle réussit, une version est publiée quand les commits depuis le dernier tag le justifient : la version dans `package.json` et le fichier `CHANGELOG.md` sont mis à jour, puis le tag `vX.Y.Z` et une release GitHub sont créés. La version est ensuite publiée sur npm ; la mise en place et les nouvelles tentatives sont décrites dans [docs/npm-publishing.md](docs/npm-publishing.md) (en anglais).
 
 | Type de commit | Version |
 | --- | --- |

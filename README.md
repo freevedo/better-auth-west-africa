@@ -4,41 +4,25 @@
 
 Phone number sign-in for West Africa, built on [Better Auth](https://better-auth.com). Users type their number, receive a code by SMS and are signed in. No email or password needed.
 
-> **Not ready for production.** The Orange provider has not been tested with real delivery yet, and the package is not on npm. Burkina Faso (+226) is the only supported country.
+> **Early version.** Codes have been delivered on Orange, Moov and Telecel, but with only a few messages: arrival rate and delay are not measured. Burkina Faso (+226) is the only supported country.
 
 To try it without an SMS or an Orange account, run the [example app](example/README.md).
 
 ## Quick start
 
-From nothing to a working sign-in on your machine, with a fake provider that prints the Code instead of sending an SMS. You need git, Node 24, pnpm (only to build the package) and curl.
-
-### Build the package
-
-The package is not on npm, so build it once:
-
-```bash
-git clone https://github.com/freevedo/better-auth-west-africa.git
-cd better-auth-west-africa
-pnpm install
-pnpm build
-pnpm pack --out better-auth-west-africa.tgz
-cd ..
-```
+From nothing to a working sign-in on your machine, with a fake provider that prints the Code instead of sending an SMS. You need Node 24 and curl.
 
 ### Create the app
 
-Create an empty app next to the clone:
+Create an empty app:
 
 ```bash
 mkdir my-app
 cd my-app
 npm init -y
 npm pkg set type=module
-cp ../better-auth-west-africa/better-auth-west-africa.tgz .
-npm install "better-auth@~1.7.32" ./better-auth-west-africa.tgz
+npm install "better-auth@~1.7.32" better-auth-west-africa
 ```
-
-Commit `better-auth-west-africa.tgz` with your app, otherwise your servers and CI cannot install it. For each new version, repeat the build and copy, then run `npm install ./better-auth-west-africa.tgz` again. Installing straight from GitHub does not work: the repository does not contain the built files.
 
 Create these two files in `my-app`:
 
@@ -376,7 +360,7 @@ Project vocabulary is in [GLOSSARY.md](GLOSSARY.md), decisions are in [docs/adr]
 
 ## Releases
 
-Every merge to `main` runs CI. If it passes, a release is made when the commits since the last tag call for one: the version in `package.json` and `CHANGELOG.md` are updated, then the tag `vX.Y.Z` and a GitHub release are created. Releases are on GitHub only for now, not on npm.
+Every merge to `main` runs CI. If it passes, a release is made when the commits since the last tag call for one: the version in `package.json` and `CHANGELOG.md` are updated, then the tag `vX.Y.Z` and a GitHub release are created. The version is then published to npm; setup and retries are in [docs/npm-publishing.md](docs/npm-publishing.md).
 
 | Commit type | Version |
 | --- | --- |
