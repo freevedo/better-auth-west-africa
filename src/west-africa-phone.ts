@@ -4,6 +4,7 @@ import { phoneNumber } from "better-auth/plugins/phone-number";
 import { counterSchema } from "./counter.js";
 import { parsePhoneNumber } from "./phone-number.js";
 import {
+  assertCount,
   enforceSendLimits,
   LIMIT_ERROR_CODES,
   resolveLimits,
@@ -27,6 +28,8 @@ export type WestAfricaPhoneOptions = {
   /** The SMS text. French by default, starting with Better Auth's `appName`. */
   message?: (data: { appName: string; code: string }) => string;
   limits?: Partial<SendLimits>;
+  /** Wrong guesses one Code allows; after the last, even the right Code is refused. Default 3. */
+  allowedAttempts?: number;
   /** Called once when the day's last SMS is used, so you can alert someone. */
   onDailyCapReached?: () => void | Promise<void>;
 };
@@ -43,6 +46,9 @@ type WestAfricaPhonePlugin = Omit<StockPlugin, "endpoints" | "hooks" | "schema" 
   schema: StockPlugin["schema"] & typeof counterSchema;
   $ERROR_CODES: StockPlugin["$ERROR_CODES"] & typeof ERROR_CODES;
 };
+
+/** What the send hook leaves for `sendOTP` on the request's context. */
+type SendContext = { giveBackSend?: () => Promise<void> };
 
 /** Rejects after the timeout. The SMS may still arrive, so never resend automatically. */
 async function sendWithTimeout(sms: SmsProvider, to: string, message: string) {
@@ -63,9 +69,12 @@ export function westAfricaPhone({
   message = frenchMessage,
   limits: customLimits,
   onDailyCapReached,
+  allowedAttempts,
 }: WestAfricaPhoneOptions): WestAfricaPhonePlugin {
   const limits = resolveLimits(customLimits);
+  if (allowedAttempts !== undefined) assertCount("allowedAttempts", allowedAttempts);
   const base = phoneNumber({
+    allowedAttempts,
     phoneNumberValidator: (value) => parsePhoneNumber(value) === value,
     signUpOnVerification: {
       getTempEmail: () => `${crypto.randomUUID()}@phone.invalid`,
@@ -83,6 +92,7 @@ export function westAfricaPhone({
             ? `: ${error.reason}`
             : "";
         ctx?.context.logger.error(`The SMS provider failed to send a Code${reason}`);
+        await (ctx?.context as SendContext | undefined)?.giveBackSend?.();
         throw APIError.from("BAD_GATEWAY", ERROR_CODES.SMS_NOT_SENT);
       }
     },
@@ -105,10 +115,17 @@ export function westAfricaPhone({
             if (!parsed) {
               throw APIError.from("BAD_REQUEST", base.$ERROR_CODES.INVALID_PHONE_NUMBER);
             }
-            if (ctx.path === SEND_PATH) {
-              await enforceSendLimits(ctx, parsed, limits, onDailyCapReached);
-            }
-            return { context: { body: { ...ctx.body, phoneNumber: parsed } } };
+            const giveBackSend =
+              ctx.path === SEND_PATH
+                ? await enforceSendLimits(ctx, parsed, limits, onDailyCapReached)
+                : undefined;
+            // `context` is this request's own, so sendOTP gets back exactly what it was charged.
+            return {
+              context: {
+                body: { ...ctx.body, phoneNumber: parsed },
+                context: { giveBackSend } satisfies SendContext,
+              },
+            };
           }),
         },
       ],

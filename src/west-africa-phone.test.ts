@@ -54,16 +54,31 @@ describe("signing in", () => {
     expect(again.status).toBe(400);
   });
 
-  it("refuses even the right Code after three wrong ones", async () => {
-    const { post, lastCode, send } = await setupSignIn();
-    await send("70123456");
-    const code = lastCode();
-    for (let i = 0; i < 3; i++) {
-      await post("/phone-number/verify", { phoneNumber: "70123456", code: wrongCode(code) });
-    }
-    const result = await post("/phone-number/verify", { phoneNumber: "70123456", code });
-    expect(result.status).toBe(403);
+  it.each([
+    ["by default", {}, 3],
+    ["when the app sets 1", { allowedAttempts: 1 }, 1],
+    ["when the app sets 5", { allowedAttempts: 5 }, 5],
+  ])("allows the set number of wrong guesses, %s", async (_, options, allowed) => {
+    const guessThenVerify = async (wrongGuesses: number) => {
+      const { post, lastCode, send } = await setupSignIn(options);
+      const phoneNumber = "70123456";
+      await send(phoneNumber);
+      for (let i = 0; i < wrongGuesses; i++) {
+        await post("/phone-number/verify", { phoneNumber, code: wrongCode(lastCode()) });
+      }
+      return (await post("/phone-number/verify", { phoneNumber, code: lastCode() })).status;
+    };
+    expect(await guessThenVerify(allowed - 1)).toBe(200);
+    expect(await guessThenVerify(allowed)).toBe(403);
   });
+
+  it.each([0, -1, 1.5, Number.NaN, "5", null])(
+    "refuses %j as the number of guesses at start-up",
+    async (allowedAttempts) => {
+      const options = { allowedAttempts: allowedAttempts as number };
+      await expect(setupSignIn(options)).rejects.toThrow("allowedAttempts");
+    },
+  );
 });
 
 it("still stops a user from changing their number without a Code", async () => {
