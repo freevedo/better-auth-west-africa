@@ -47,10 +47,10 @@ type WestAfricaPhonePlugin = Omit<StockPlugin, "endpoints" | "hooks" | "schema" 
   $ERROR_CODES: StockPlugin["$ERROR_CODES"] & typeof ERROR_CODES;
 };
 
-/** Rejects after the timeout. The SMS may still arrive, so never resend automatically. */
 /** What the send hook leaves for `sendOTP` on the request's context. */
 type SendContext = { giveBackSend?: () => Promise<void> };
 
+/** Rejects after the timeout. The SMS may still arrive, so never resend automatically. */
 async function sendWithTimeout(sms: SmsProvider, to: string, message: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

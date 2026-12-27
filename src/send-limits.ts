@@ -122,8 +122,8 @@ function ipBucket(ctx: GenericEndpointContext, auth: AuthContext): string | null
 
 /**
  * Counts one SMS against every limit, or throws. With `refundFailedSends`, returns what gives it
- * back if the send fails. Must run before a Code is issued: issuing replaces
- * the previous Code, so a refusal after that would break the one the user already received.
+ * back if the send fails. Must run before a Code is issued: issuing replaces the previous Code, so
+ * a refusal after that would break the one the user already received.
  */
 export async function enforceSendLimits(
   ctx: GenericEndpointContext,
