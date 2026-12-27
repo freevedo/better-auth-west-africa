@@ -386,7 +386,7 @@ Project vocabulary is in [GLOSSARY.md](GLOSSARY.md), decisions are in [docs/adr]
 
 ## Releases
 
-Every merge to `main` runs CI. If it passes, a release is made when the commits since the last tag call for one: the version in `package.json` and `CHANGELOG.md` are updated, then the tag `vX.Y.Z` and a GitHub release are created. The version is then published to npm; setup and retries are in [docs/npm-publishing.md](docs/npm-publishing.md).
+Every merge to `main` runs CI. If it passes, a release is made when the commits since the last tag call for one: the version in `package.json` and `CHANGELOG.md` are updated, then the tag `vX.Y.Z` and a GitHub release are created. The version commit is pushed to `main` with the `RELEASE_TOKEN` secret, a fine-grained token (Contents: read and write) from a repository admin, who must be in the bypass list of the `main` ruleset; renew it before it expires. The version is then published to npm; setup and retries are in [docs/npm-publishing.md](docs/npm-publishing.md).
 
 | Commit type | Version |
 | --- | --- |
