@@ -1,7 +1,13 @@
 import type { AuthContext, GenericEndpointContext } from "better-auth";
 import { APIError, getIP } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
-import { countUse, deleteExpiredCounters, fullUntil } from "./counter.js";
+import {
+  countUse,
+  deleteExpiredCounters,
+  fullUntil,
+  giveBackUse,
+  type Use,
+} from "./counter.js";
 
 const HOUR_S = 60 * 60;
 const HOUR_MS = HOUR_S * 1000;
@@ -35,6 +41,11 @@ export type SendLimits = {
    * default of 5 per hour; a `perNumberPerHour` you set yourself is enforced as well.
    */
   perNumber?: PeriodLimit[];
+  /**
+   * Gives a failed send, timeouts included, back to the number, IP address and cooldown limits.
+   * The Daily Cap still counts it. Default false, as that SMS may have been charged.
+   */
+  refundFailedSends?: boolean;
 };
 
 const DEFAULTS = {
@@ -46,10 +57,14 @@ const DEFAULTS = {
 
 /** Fills in defaults. Throws on a bad value, so a mistyped setting cannot remove a limit. */
 export function resolveLimits(limits: Partial<SendLimits> = {}) {
-  const { perNumber, ...counts } = limits;
+  const { perNumber, refundFailedSends = false, ...counts } = limits;
+  if (typeof refundFailedSends !== "boolean") {
+    throw new Error("limits.refundFailedSends must be true or false");
+  }
   const resolved = { ...DEFAULTS, ...counts };
   for (const [name, value] of Object.entries(resolved)) assertCount(`limits.${name}`, value);
-  const { perNumberPerHour, ...others } = resolved;
+  const { perNumberPerHour, ...rest } = resolved;
+  const others = { ...rest, refundFailedSends };
   const hourly = { codes: perNumberPerHour, seconds: HOUR_S };
   if (perNumber === undefined) return { ...others, perNumber: [hourly] };
   assertPeriodLimits(perNumber);
@@ -106,7 +121,8 @@ function ipBucket(ctx: GenericEndpointContext, auth: AuthContext): string | null
 }
 
 /**
- * Counts one SMS against every limit, or throws. Must run before a Code is issued: issuing replaces
+ * Counts one SMS against every limit, or throws. With `refundFailedSends`, returns what gives it
+ * back if the send fails. Must run before a Code is issued: issuing replaces
  * the previous Code, so a refusal after that would break the one the user already received.
  */
 export async function enforceSendLimits(
@@ -121,8 +137,10 @@ export async function enforceSendLimits(
   const hash = (value: string) => makeSignature(`sms-counter:${value}`, auth.secret);
   const numberHash = await hash(phoneNumber);
 
+  const uses: Use[] = [];
   const use = async (key: string, max: number, windowMs: number) => {
-    if ((await countUse(adapter, { key, max, expiresAt: now + windowMs })) !== null) return;
+    const counted = await countUse(adapter, { key, max, expiresAt: now + windowMs });
+    if (counted) return void uses.push(counted);
     const until = (await fullUntil(adapter, key, max)) ?? now;
     refuse("TOO_MANY_REQUESTS", LIMIT_ERROR_CODES.SEND_LIMIT_REACHED, until);
   };
@@ -144,21 +162,21 @@ export async function enforceSendLimits(
     await use(`number:${numberHash}${period}`, codes, seconds * 1000);
   }
 
-  // Last, so only SMS about to be sent count. A failed send still counts: it may have been charged.
+  // Last, so only SMS about to be sent count. Never given back: a failed send may have been charged.
   const midnight = (Math.floor(now / DAY_MS) + 1) * DAY_MS;
   const sentToday = await countUse(adapter, {
     key: "daily-cap",
     max: limits.dailyCap,
     expiresAt: midnight,
   });
-  if (sentToday === null) {
+  if (!sentToday) {
     refuse("SERVICE_UNAVAILABLE", LIMIT_ERROR_CODES.DAILY_CAP_REACHED, midnight);
   }
 
   // Housekeeping and alerts must not stop this SMS, which is already allowed.
   try {
-    if (sentToday === 1) await deleteExpiredCounters(adapter);
-    if (sentToday === limits.dailyCap) {
+    if (sentToday.count === 1) await deleteExpiredCounters(adapter);
+    if (sentToday.count === limits.dailyCap) {
       auth.logger.error(
         `Daily Cap of ${limits.dailyCap} SMS reached. No Code will be sent until midnight UTC.`,
       );
@@ -167,4 +185,12 @@ export async function enforceSendLimits(
   } catch {
     auth.logger.error("Clearing old SMS counters or onDailyCapReached failed");
   }
+
+  if (!limits.refundFailedSends) return;
+  return async () => {
+    const results = await Promise.allSettled(uses.map((counted) => giveBackUse(adapter, counted)));
+    if (results.some((result) => result.status === "rejected")) {
+      auth.logger.error("Giving back a failed send to the Send Limits failed");
+    }
+  };
 }

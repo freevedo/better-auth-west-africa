@@ -48,6 +48,9 @@ type WestAfricaPhonePlugin = Omit<StockPlugin, "endpoints" | "hooks" | "schema" 
 };
 
 /** Rejects after the timeout. The SMS may still arrive, so never resend automatically. */
+/** What the send hook leaves for `sendOTP` on the request's context. */
+type SendContext = { giveBackSend?: () => Promise<void> };
+
 async function sendWithTimeout(sms: SmsProvider, to: string, message: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -89,6 +92,7 @@ export function westAfricaPhone({
             ? `: ${error.reason}`
             : "";
         ctx?.context.logger.error(`The SMS provider failed to send a Code${reason}`);
+        await (ctx?.context as SendContext | undefined)?.giveBackSend?.();
         throw APIError.from("BAD_GATEWAY", ERROR_CODES.SMS_NOT_SENT);
       }
     },
@@ -111,10 +115,14 @@ export function westAfricaPhone({
             if (!parsed) {
               throw APIError.from("BAD_REQUEST", base.$ERROR_CODES.INVALID_PHONE_NUMBER);
             }
-            if (ctx.path === SEND_PATH) {
-              await enforceSendLimits(ctx, parsed, limits, onDailyCapReached);
-            }
-            return { context: { body: { ...ctx.body, phoneNumber: parsed } } };
+            const giveBackSend =
+              ctx.path === SEND_PATH
+                ? await enforceSendLimits(ctx, parsed, limits, onDailyCapReached)
+                : undefined;
+            // `context` is this request's own, so sendOTP gets back exactly what it was charged.
+            return {
+              context: { body: { ...ctx.body, phoneNumber: parsed }, context: { giveBackSend } },
+            };
           }),
         },
       ],

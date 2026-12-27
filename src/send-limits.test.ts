@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveLimits } from "./send-limits.js";
+import { SmsError } from "./sms-provider.js";
 import { setup } from "./test-setup.js";
 
 const NOON = Date.UTC(2027, 0, 10, 12);
@@ -208,6 +209,170 @@ describe("the Daily Cap", () => {
     const onDailyCapReached = () => Promise.reject(new Error("mail is down"));
     const { send } = await setup({ limits: { dailyCap: 1 }, onDailyCapReached });
     expect((await send(phone(1))).status).toBe(200);
+  });
+});
+
+describe("a failed send given back", () => {
+  const strict = { refundFailedSends: true, perNumberPerHour: 1, perIpPerHour: 1 };
+
+  /** A Provider whose next sends do what the test says; the others succeed. */
+  function scripted() {
+    const script: (() => Promise<void>)[] = [];
+    const attempt = vi.fn((_to: string, _message: string) => script.shift()?.() ?? Promise.resolve());
+    const fail = () => script.push(() => Promise.reject(new SmsError("PROVIDER_ERROR")));
+    const hang = () => {
+      let reject = () => {};
+      script.push(
+        () =>
+          new Promise<void>((_, r) => {
+            reject = () => r(new SmsError("PROVIDER_ERROR"));
+          }),
+      );
+      return () => reject();
+    };
+    return { sms: { send: attempt }, attempt, fail, hang };
+  }
+
+  it("lets the same number and IP address try again at once", async () => {
+    const provider = scripted();
+    const { send } = await setup({ sms: provider.sms, limits: strict });
+    provider.fail();
+    expect((await send("70123456")).status).toBe(502);
+    expect((await send("70123456")).status).toBe(200);
+    expect((await send("70123456")).status).toBe(429);
+  });
+
+  it("includes a timeout", async () => {
+    const provider = scripted();
+    const { auth, send } = await setup({ sms: provider.sms, limits: strict });
+    await auth.$context;
+    vi.useFakeTimers({ now: NOON });
+    provider.hang();
+    const pending = send("70123456");
+    await vi.waitFor(() => expect(provider.attempt).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect((await pending).status).toBe(502);
+    expect((await send("70123456")).status).toBe(200);
+  });
+
+  it.each([undefined, false])("is not given back when refundFailedSends is %s", async (value) => {
+    const provider = scripted();
+    const limits = value === undefined ? {} : { refundFailedSends: value };
+    const { send } = await setup({ sms: provider.sms, limits });
+    provider.fail();
+    await send("70123456");
+    expect((await send("70123456")).body).toMatchObject({ retryAfterSeconds: 30 });
+  });
+
+  it("still counts toward the Daily Cap", async () => {
+    const provider = scripted();
+    const { send } = await setup({ sms: provider.sms, limits: { ...strict, dailyCap: 2 } });
+    provider.fail();
+    provider.fail();
+    expect((await send("70123456")).status).toBe(502);
+    expect((await send("70123456")).status).toBe(502);
+    expect((await send("70123456")).body.code).toBe("DAILY_CAP_REACHED");
+    expect(provider.attempt).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the earlier Codes of the same window counted", async () => {
+    const provider = scripted();
+    const limits = { refundFailedSends: true, perNumber: [{ codes: 2, seconds: 600 }] };
+    const { send } = await setup({ sms: provider.sms, limits });
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      if (i === 1) provider.fail();
+      statuses.push((await send("70123456")).status);
+      wait(30);
+    }
+    expect(statuses).toEqual([200, 502, 200, 429]);
+  });
+
+  it("gives the next Code a full cooldown", async () => {
+    const provider = scripted();
+    const { send } = await setup({ sms: provider.sms, limits: { refundFailedSends: true } });
+    provider.fail();
+    await send("70123456");
+    wait(10);
+    expect((await send("70123456")).status).toBe(200);
+    expect((await send("70123456")).body).toMatchObject({ retryAfterSeconds: 30 });
+  });
+
+  it("does not touch a window that restarted while the send was failing", async () => {
+    const provider = scripted();
+    const { send } = await setup({ sms: provider.sms, limits: strict });
+    const failLate = provider.hang();
+    const first = send("70123456");
+    await vi.waitFor(() => expect(provider.attempt).toHaveBeenCalled());
+    wait(3600);
+    expect((await send("70123456")).status).toBe(200);
+    failLate();
+    expect((await first).status).toBe(502);
+
+    const cooling = await send("70123456", "41.0.0.2");
+    expect(cooling.body).toMatchObject({ retryAfterSeconds: 30 });
+    wait(31);
+    const sameNumber = await send("70123456", "41.0.0.2");
+    expect(sameNumber.body).toMatchObject({ retryAfterSeconds: 3600 - 31 });
+    const sameIp = await send("70000001");
+    expect(sameIp.body).toMatchObject({ retryAfterSeconds: 3600 - 31 });
+  });
+
+  it("never lets parallel requests pass a limit", async () => {
+    let calls = 0;
+    let delivered = 0;
+    const sms = {
+      send: async () => {
+        if (calls++ % 2 === 0) throw new SmsError("PROVIDER_ERROR");
+        delivered++;
+      },
+    };
+    const { send } = await setup({ sms, limits: { refundFailedSends: true, perIpPerHour: 3 } });
+    for (let round = 0; round < 4; round++) {
+      await Promise.all(Array.from({ length: 10 }, (_, i) => send(phone(round * 10 + i))));
+      expect(delivered).toBeLessThanOrEqual(3);
+    }
+    expect(delivered).toBe(3);
+  });
+
+  it("works for auth.api calls without a request or headers", async () => {
+    const provider = scripted();
+    const { auth } = await setup({ sms: provider.sms, limits: strict });
+    const send = () => auth.api.sendPhoneNumberOTP({ body: { phoneNumber: "70123456" } });
+    provider.fail();
+    await expect(send()).rejects.toThrow("SMS not sent");
+    await expect(send()).resolves.toBeDefined();
+  });
+
+  it("works with backgroundTasks", async () => {
+    const provider = scripted();
+    const tasks: Promise<unknown>[] = [];
+    const { send } = await setup(
+      { sms: provider.sms, limits: strict },
+      { advanced: { backgroundTasks: { handler: (task) => void tasks.push(task) } } },
+    );
+    provider.fail();
+    await send("70123456");
+    await Promise.allSettled(tasks);
+    expect((await send("70123456")).status).toBe(200);
+  });
+
+  it("still reports SMS_NOT_SENT when giving back fails", async () => {
+    const provider = scripted();
+    const { auth, logs, send } = await setup({ sms: provider.sms, limits: strict });
+    const { adapter } = await auth.$context;
+    vi.spyOn(adapter, "deleteMany").mockRejectedValue(new Error("database is down"));
+    provider.fail();
+    const result = await send("70123456");
+    expect(result.body.code).toBe("SMS_NOT_SENT");
+    const logged = JSON.stringify(logs);
+    expect(logged).toContain("Giving back a failed send");
+    expect(logged).not.toContain("70123456");
+  });
+
+  it.each(["true", 1, null])("refuses %j as refundFailedSends at start-up", (value) => {
+    const limits = { refundFailedSends: value as unknown as boolean };
+    expect(() => resolveLimits(limits)).toThrow("limits.refundFailedSends");
   });
 });
 

@@ -24,14 +24,17 @@ export async function fullUntil(adapter: Adapter, key: string, max: number) {
   return row.count >= max && expiresAt > Date.now() ? expiresAt : null;
 }
 
+/** The counter a use was counted in. Its expiry tells that window apart from a later one. */
+export type Use = { key: string; count: number; expiresAt: number };
+
 /**
- * Counts one use and returns the new count, or null when `max` is already reached. Each step is one
+ * Counts one use and returns it, or null when `max` is already reached. Each step is one
  * conditional write, so parallel requests can never pass `max` together.
  */
 export async function countUse(
   adapter: Adapter,
   { key, max, expiresAt }: { key: string; max: number; expiresAt: number },
-): Promise<number | null> {
+): Promise<Use | null> {
   const byKey = { field: "key", value: key };
   // A lost race (the row appears or expires between two steps) is settled by the next try.
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -45,7 +48,7 @@ export async function countUse(
       ],
       increment: { count: 1 },
     });
-    if (counted) return counted.count;
+    if (counted) return { key, count: counted.count, expiresAt: Number(counted.expiresAt) };
 
     const restarted = await adapter.incrementOne<Row>({
       model: MODEL,
@@ -53,19 +56,40 @@ export async function countUse(
       increment: {},
       set: { count: 1, expiresAt },
     });
-    if (restarted) return 1;
+    if (restarted) return { key, count: 1, expiresAt };
 
     if (await fullUntil(adapter, key, max)) return null;
 
     try {
       await adapter.create({ model: MODEL, data: { key, count: 1, expiresAt } });
-      return 1;
+      return { key, count: 1, expiresAt };
     } catch (error) {
       const exists = await adapter.findOne({ model: MODEL, where: [byKey] });
       if (!exists) throw error;
     }
   }
   throw new Error("Could not update an SMS counter");
+}
+
+/**
+ * Gives back one use, unless its window is gone. A window left empty is deleted, so that the next
+ * use gets a full one and not what remains of this one.
+ */
+export async function giveBackUse(adapter: Adapter, { key, expiresAt }: Use) {
+  const sameWindow = [
+    { field: "key", value: key },
+    { field: "expiresAt", value: expiresAt },
+  ];
+  const deleted = await adapter.deleteMany({
+    model: MODEL,
+    where: [...sameWindow, { field: "count", operator: "lte", value: 1 }],
+  });
+  if (deleted) return;
+  await adapter.incrementOne({
+    model: MODEL,
+    where: [...sameWindow, { field: "count", operator: "gt", value: 0 }],
+    increment: { count: -1 },
+  });
 }
 
 export async function deleteExpiredCounters(adapter: Adapter) {
