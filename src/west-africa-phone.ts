@@ -4,6 +4,7 @@ import { phoneNumber } from "better-auth/plugins/phone-number";
 import { counterSchema } from "./counter.js";
 import { parsePhoneNumber } from "./phone-number.js";
 import {
+  assertCount,
   enforceSendLimits,
   LIMIT_ERROR_CODES,
   resolveLimits,
@@ -27,6 +28,8 @@ export type WestAfricaPhoneOptions = {
   /** The SMS text. French by default, starting with Better Auth's `appName`. */
   message?: (data: { appName: string; code: string }) => string;
   limits?: Partial<SendLimits>;
+  /** Wrong guesses one Code allows; after the last, even the right Code is refused. Default 3. */
+  allowedAttempts?: number;
   /** Called once when the day's last SMS is used, so you can alert someone. */
   onDailyCapReached?: () => void | Promise<void>;
 };
@@ -63,9 +66,12 @@ export function westAfricaPhone({
   message = frenchMessage,
   limits: customLimits,
   onDailyCapReached,
+  allowedAttempts,
 }: WestAfricaPhoneOptions): WestAfricaPhonePlugin {
   const limits = resolveLimits(customLimits);
+  if (allowedAttempts !== undefined) assertCount("allowedAttempts", allowedAttempts);
   const base = phoneNumber({
+    allowedAttempts,
     phoneNumberValidator: (value) => parsePhoneNumber(value) === value,
     signUpOnVerification: {
       getTempEmail: () => `${crypto.randomUUID()}@phone.invalid`,

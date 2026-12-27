@@ -38,12 +38,14 @@ const DEFAULTS: SendLimits = {
 /** Fills in defaults. Throws on a bad value, so a mistyped setting cannot remove a limit. */
 export function resolveLimits(limits: Partial<SendLimits> = {}): SendLimits {
   const resolved = { ...DEFAULTS, ...limits };
-  for (const [name, value] of Object.entries(resolved)) {
-    if (!Number.isSafeInteger(value) || value < 1) {
-      throw new Error(`limits.${name} must be a whole number of at least 1`);
-    }
-  }
+  for (const [name, value] of Object.entries(resolved)) assertCount(`limits.${name}`, value);
   return resolved;
+}
+
+export function assertCount(name: string, value: unknown) {
+  if (!Number.isSafeInteger(value) || (value as number) < 1) {
+    throw new Error(`${name} must be a whole number of at least 1`);
+  }
 }
 
 function refuse(
