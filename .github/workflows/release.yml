@@ -3,7 +3,7 @@
 #   1. CI (typecheck, tests and build) must pass.
 #   2. python-semantic-release reads the conventional commits since the last tag, sets the
 #      version in package.json, writes CHANGELOG.md, commits, tags vX.Y.Z and creates the
-#      GitHub release, all with the built-in GITHUB_TOKEN.
+#      GitHub release, all with the RELEASE_TOKEN secret (an admin token: main requires PRs).
 #   3. If the NPM_PUBLISH variable is "true", the latest release is published to npm with
 #      trusted publishing (OIDC, no npm token), unless npm already has that version.
 #
