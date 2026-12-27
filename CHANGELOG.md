@@ -2,6 +2,27 @@
 
 <!-- version list -->
 
+## v0.5.0 (2026-12-27)
+
+### Continuous Integration
+
+- Push the release commit with an admin token
+  ([#22](https://github.com/freevedo/better-auth-west-africa/pull/22),
+  [`3f3694f`](https://github.com/freevedo/better-auth-west-africa/commit/3f3694f66f4930cab92d818faac650c6df5b5a22))
+
+### Documentation
+
+- Say what has been tested with real delivery
+  ([#18](https://github.com/freevedo/better-auth-west-africa/pull/18),
+  [`70dd6f8`](https://github.com/freevedo/better-auth-west-africa/commit/70dd6f8f2a4cd3d4a7f963b480d926c79f7e1f06))
+
+### Features
+
+- **limits**: Let apps set guess limit, number periods and failed-send refunds
+  ([#21](https://github.com/freevedo/better-auth-west-africa/pull/21),
+  [`abab29c`](https://github.com/freevedo/better-auth-west-africa/commit/abab29c49eb9d467d5fe454d7152248d4be970aa))
+
+
 ## v0.4.0 (2026-12-25)
 
 ### Documentation
