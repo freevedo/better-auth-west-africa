@@ -46,6 +46,96 @@ describe("one phone number", () => {
   });
 });
 
+describe("one phone number over periods the app chooses", () => {
+  const perNumber = [
+    { codes: 6, seconds: 86_400 },
+    { codes: 3, seconds: 600 },
+  ];
+
+  it("enforces 3 Codes per 10 minutes and 6 per day together", async () => {
+    const { fake, lastCode, post, send } = await setup({ limits: { perNumber } });
+    const sendThree = async () => {
+      for (let i = 0; i < 3; i++) {
+        expect((await send("70123456")).status).toBe(200);
+        wait(60);
+      }
+    };
+
+    await sendThree();
+    const fourth = await send("70123456");
+    expect(fourth.status).toBe(429);
+    expect(fourth.body).toMatchObject({ code: "SEND_LIMIT_REACHED", retryAfterSeconds: 420 });
+    expect(fake.sent).toHaveLength(3);
+    const verify = { phoneNumber: "70123456", code: lastCode() };
+    expect((await post("/phone-number/verify", verify)).status).toBe(200);
+
+    // The refused request must not have used one of the day's 6.
+    wait(420);
+    await sendThree();
+    wait(420);
+    const seventh = await send("70123456");
+    expect(seventh.body).toMatchObject({ retryAfterSeconds: 86_400 - 1200 });
+    expect(fake.sent).toHaveLength(6);
+
+    wait(86_400 - 1200);
+    expect((await send("70123456")).status).toBe(200);
+  });
+
+  const statuses = async (app: Awaited<ReturnType<typeof setup>>, sends: number) => {
+    const result: number[] = [];
+    for (let i = 0; i < sends; i++) {
+      result.push((await app.send("70123456")).status);
+      wait(60);
+    }
+    return result;
+  };
+
+  it("replaces the 5 per hour default", async () => {
+    const app = await setup({ limits: { perNumber: [{ codes: 6, seconds: 86_400 }] } });
+    expect(await statuses(app, 7)).toEqual([200, 200, 200, 200, 200, 200, 429]);
+  });
+
+  it("keeps an hourly limit the app also sets", async () => {
+    const app = await setup({
+      limits: { perNumberPerHour: 2, perNumber: [{ codes: 3, seconds: 86_400 }] },
+    });
+    expect(await statuses(app, 3)).toEqual([200, 200, 429]);
+    wait(3600);
+    expect(await statuses(app, 2)).toEqual([200, 429]);
+  });
+
+  it.each([
+    [2, 4],
+    [4, 2],
+  ])("takes the stricter of two hourly limits, %d and %d", async (perNumberPerHour, codes) => {
+    const app = await setup({
+      limits: { perNumberPerHour, perNumber: [{ codes, seconds: 3600 }] },
+    });
+    expect(await statuses(app, 3)).toEqual([200, 200, 429]);
+  });
+
+  it.each([
+    ["an empty list", [], "limits.perNumber"],
+    ["not a list", { codes: 3, seconds: 600 }, "limits.perNumber"],
+    ["null", null, "limits.perNumber"],
+    ["an empty entry", [null], "limits.perNumber[0].codes"],
+    ["missing codes", [{ seconds: 600 }], "limits.perNumber[0].codes"],
+    ["zero codes", [{ codes: 0, seconds: 600 }], "limits.perNumber[0].codes"],
+    ["a mistyped period", [{ codes: 3, second: 600 }], "limits.perNumber[0].seconds"],
+    ["a fractional period", [{ codes: 3, seconds: 1.5 }], "limits.perNumber[0].seconds"],
+    [
+      "a period given twice",
+      [
+        { codes: 3, seconds: 600 },
+        { codes: 6, seconds: 600 },
+      ],
+      "must not repeat a period",
+    ],
+  ])("refuses %s at start-up", (_, value, message) => {
+    expect(() => resolveLimits({ perNumber: value as [] })).toThrow(message);
+  });
+});
+
 describe("one IP address", () => {
   // Better Auth's own limiter (10 per minute per IP) is off outside production.
   it("gets 20 Codes an hour, and once blocked cannot use up someone's number", async () => {

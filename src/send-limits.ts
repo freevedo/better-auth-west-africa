@@ -3,7 +3,8 @@ import { APIError, getIP } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import { countUse, deleteExpiredCounters, fullUntil } from "./counter.js";
 
-const HOUR_MS = 60 * 60 * 1000;
+const HOUR_S = 60 * 60;
+const HOUR_MS = HOUR_S * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 export const LIMIT_ERROR_CODES = {
@@ -17,6 +18,9 @@ export const LIMIT_ERROR_CODES = {
   },
 } as const;
 
+/** So many Codes to one phone number in a period of so many seconds. */
+type PeriodLimit = { codes: number; seconds: number };
+
 export type SendLimits = {
   /** Seconds one phone number waits between two Codes. Default 30. */
   cooldownSeconds: number;
@@ -26,9 +30,14 @@ export type SendLimits = {
   perIpPerHour: number;
   /** SMS the whole app may send per day, UTC, which is local time in Burkina Faso. Default 200. */
   dailyCap: number;
+  /**
+   * Limits for one phone number over periods you choose, all enforced together. Replaces the
+   * default of 5 per hour; a `perNumberPerHour` you set yourself is enforced as well.
+   */
+  perNumber?: PeriodLimit[];
 };
 
-const DEFAULTS: SendLimits = {
+const DEFAULTS = {
   cooldownSeconds: 30,
   perNumberPerHour: 5,
   perIpPerHour: 20,
@@ -36,10 +45,34 @@ const DEFAULTS: SendLimits = {
 };
 
 /** Fills in defaults. Throws on a bad value, so a mistyped setting cannot remove a limit. */
-export function resolveLimits(limits: Partial<SendLimits> = {}): SendLimits {
-  const resolved = { ...DEFAULTS, ...limits };
+export function resolveLimits(limits: Partial<SendLimits> = {}) {
+  const { perNumber, ...counts } = limits;
+  const resolved = { ...DEFAULTS, ...counts };
   for (const [name, value] of Object.entries(resolved)) assertCount(`limits.${name}`, value);
-  return resolved;
+  const { perNumberPerHour, ...others } = resolved;
+  const hourly = { codes: perNumberPerHour, seconds: HOUR_S };
+  if (perNumber === undefined) return { ...others, perNumber: [hourly] };
+  assertPeriodLimits(perNumber);
+  const all = "perNumberPerHour" in counts ? [...perNumber, hourly] : perNumber;
+  // Loosest first, so that of two limits over one period the stricter one is kept.
+  const byPeriod = new Map(
+    [...all].sort((a, b) => b.codes - a.codes).map((limit) => [limit.seconds, limit]),
+  );
+  // Shortest first, so a request refused by a short limit does not use up a longer one.
+  return { ...others, perNumber: [...byPeriod.values()].sort((a, b) => a.seconds - b.seconds) };
+}
+
+function assertPeriodLimits(perNumber: PeriodLimit[]) {
+  if (!Array.isArray(perNumber) || perNumber.length === 0) {
+    throw new Error("limits.perNumber must be a list of at least one limit");
+  }
+  for (const [i, limit] of perNumber.entries()) {
+    assertCount(`limits.perNumber[${i}].codes`, limit?.codes);
+    assertCount(`limits.perNumber[${i}].seconds`, limit?.seconds);
+  }
+  if (new Set(perNumber.map((limit) => limit.seconds)).size < perNumber.length) {
+    throw new Error("limits.perNumber must not repeat a period");
+  }
 }
 
 export function assertCount(name: string, value: unknown) {
@@ -79,7 +112,7 @@ function ipBucket(ctx: GenericEndpointContext, auth: AuthContext): string | null
 export async function enforceSendLimits(
   ctx: GenericEndpointContext,
   phoneNumber: string,
-  limits: SendLimits,
+  limits: ReturnType<typeof resolveLimits>,
   onDailyCapReached?: () => void | Promise<void>,
 ) {
   const auth = ctx.context;
@@ -105,7 +138,11 @@ export async function enforceSendLimits(
   const ip = ipBucket(ctx, auth);
   if (ip) await use(`ip:${await hash(ip)}`, limits.perIpPerHour, HOUR_MS);
   await use(cooldownKey, 1, limits.cooldownSeconds * 1000);
-  await use(`number:${numberHash}`, limits.perNumberPerHour, HOUR_MS);
+  for (const { codes, seconds } of limits.perNumber) {
+    // The hourly key has no suffix, so that upgrading keeps the counts already running.
+    const period = seconds === HOUR_S ? "" : `:${seconds}`;
+    await use(`number:${numberHash}${period}`, codes, seconds * 1000);
+  }
 
   // Last, so only SMS about to be sent count. A failed send still counts: it may have been charged.
   const midnight = (Math.floor(now / DAY_MS) + 1) * DAY_MS;
