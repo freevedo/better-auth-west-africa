@@ -61,8 +61,8 @@ describe("signing in", () => {
   ])("allows the set number of wrong guesses, %s", async (_, options, allowed) => {
     const guessThenVerify = async (wrongGuesses: number) => {
       const { post, lastCode, send } = await setupSignIn(options);
-      await send("70123456");
       const phoneNumber = "70123456";
+      await send(phoneNumber);
       for (let i = 0; i < wrongGuesses; i++) {
         await post("/phone-number/verify", { phoneNumber, code: wrongCode(lastCode()) });
       }

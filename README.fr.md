@@ -269,7 +269,7 @@ westAfricaPhone({
 
 - `allowedAttempts` : le nombre d'essais erronés qu'un code autorise, 3 par défaut. Après le dernier, même le bon code est refusé (403 `TOO_MANY_ATTEMPTS`) et l'utilisateur doit en demander un nouveau.
 - `limits.perNumber` : le nombre de codes qu'un numéro peut demander sur les périodes de votre choix, toutes appliquées ensemble. Chaque période commence avec son premier code. La liste **remplace** la valeur par défaut de 5 par heure ; si vous définissez aussi `perNumberPerHour`, les deux s'appliquent.
-- `limits.refundFailedSends` : un envoi échoué n'est plus compté dans les limites par numéro, par adresse IP et de délai entre deux codes, pour que les utilisateurs ne soient pas bloqués quand Orange est en panne. Désactivé par défaut.
+- `limits.refundFailedSends` : un envoi échoué n'est plus compté dans les limites par numéro et par adresse IP, ni dans le délai entre deux codes, pour que les utilisateurs ne soient pas bloqués quand Orange est en panne. Désactivé par défaut.
 
 Une valeur incorrecte empêche l'application de démarrer.
 

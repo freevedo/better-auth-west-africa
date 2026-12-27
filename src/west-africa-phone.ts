@@ -121,7 +121,10 @@ export function westAfricaPhone({
                 : undefined;
             // `context` is this request's own, so sendOTP gets back exactly what it was charged.
             return {
-              context: { body: { ...ctx.body, phoneNumber: parsed }, context: { giveBackSend } },
+              context: {
+                body: { ...ctx.body, phoneNumber: parsed },
+                context: { giveBackSend } satisfies SendContext,
+              },
             };
           }),
         },
