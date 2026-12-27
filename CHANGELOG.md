@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v0.4.0 (2026-12-25)
+
+### Documentation
+
+- Add an example sign-in app ([#15](https://github.com/freevedo/better-auth-west-africa/pull/15),
+  [`cf66f24`](https://github.com/freevedo/better-auth-west-africa/commit/cf66f24b6a461ce2789ae7765895d8615210860d))
+
+- Complete the English guide and add a French one
+  ([#16](https://github.com/freevedo/better-auth-west-africa/pull/16),
+  [`ec91672`](https://github.com/freevedo/better-auth-west-africa/commit/ec91672e7224871c61e350cf7e4980e120a2959d))
+
+### Features
+
+- Publish releases to npm ([#19](https://github.com/freevedo/better-auth-west-africa/pull/19),
+  [`9740bd9`](https://github.com/freevedo/better-auth-west-africa/commit/9740bd96445a45f3827d73327d57fea4c3ec8891))
+
+
 ## v0.3.0 (2026-12-24)
 
 ### Features
