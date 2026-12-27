@@ -249,6 +249,32 @@ Set `dailyCap` above your busiest day: an attacker who reaches it blocks new sig
 
 Counts are kept in an `smsCounter` table in your database, with phone numbers and IP addresses hashed. Create it with `npx auth@1.7.32 migrate`, or `npx auth@1.7.32 generate` for Prisma and Drizzle.
 
+### Your own rules
+
+All these settings are optional:
+
+```ts
+westAfricaPhone({
+  sms,
+  allowedAttempts: 5,
+  limits: {
+    perNumber: [
+      { codes: 3, seconds: 600 },
+      { codes: 6, seconds: 86_400 },
+    ],
+    refundFailedSends: true,
+  },
+});
+```
+
+- `allowedAttempts`: how many wrong guesses one code allows, 3 by default. After the last one, even the right code is refused (403 `TOO_MANY_ATTEMPTS`) and the user must ask for a new one.
+- `limits.perNumber`: how many codes one number may request over periods you choose, all enforced together. Each period starts with its first code. The list **replaces** the default of 5 per hour; if you also set `perNumberPerHour`, both are enforced.
+- `limits.refundFailedSends`: gives a failed send back to the number, IP address and cooldown limits, so users are not locked out when Orange is down. Off by default.
+
+A bad value stops the app at start-up.
+
+Before you turn on `refundFailedSends`, know what it risks. A failed send is not always free: after a timeout or a network error the SMS may still arrive and be charged. Users, and attackers, can also retry at once. The daily cap still counts every attempt, so your bundle is protected, but retries during an outage use the cap up sooner, and then **nobody** gets a code until midnight UTC.
+
 ### Client IP address
 
 Callers whose IP address Better Auth cannot read share one limit of `perIpPerHour`, which can block real users. It reads the address from headers, so without a proxy, anyone can also avoid the limit by forging one: put the app behind a proxy that sets it.

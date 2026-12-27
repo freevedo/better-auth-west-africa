@@ -249,6 +249,32 @@ Fixez `dailyCap`, le plafond quotidien, au-dessus de votre journée la plus char
 
 Les compteurs sont conservés dans une table `smsCounter` de votre base de données, avec les numéros de téléphone et les adresses IP hachés. Créez-la avec `npx auth@1.7.32 migrate`, ou `npx auth@1.7.32 generate` pour Prisma et Drizzle.
 
+### Vos propres règles
+
+Tous ces réglages sont facultatifs :
+
+```ts
+westAfricaPhone({
+  sms,
+  allowedAttempts: 5,
+  limits: {
+    perNumber: [
+      { codes: 3, seconds: 600 },
+      { codes: 6, seconds: 86_400 },
+    ],
+    refundFailedSends: true,
+  },
+});
+```
+
+- `allowedAttempts` : le nombre d'essais erronés qu'un code autorise, 3 par défaut. Après le dernier, même le bon code est refusé (403 `TOO_MANY_ATTEMPTS`) et l'utilisateur doit en demander un nouveau.
+- `limits.perNumber` : le nombre de codes qu'un numéro peut demander sur les périodes de votre choix, toutes appliquées ensemble. Chaque période commence avec son premier code. La liste **remplace** la valeur par défaut de 5 par heure ; si vous définissez aussi `perNumberPerHour`, les deux s'appliquent.
+- `limits.refundFailedSends` : un envoi échoué n'est plus compté dans les limites par numéro, par adresse IP et de délai entre deux codes, pour que les utilisateurs ne soient pas bloqués quand Orange est en panne. Désactivé par défaut.
+
+Une valeur incorrecte empêche l'application de démarrer.
+
+Avant d'activer `refundFailedSends`, sachez ce que vous risquez. Un envoi échoué n'est pas toujours gratuit : après un délai dépassé (timeout) ou une erreur réseau, le SMS peut quand même arriver et être facturé. Les utilisateurs, comme les attaquants, peuvent aussi réessayer aussitôt. Le plafond quotidien compte toujours chaque tentative, votre forfait est donc protégé, mais les nouvelles tentatives pendant une panne l'épuisent plus vite, et alors **personne** n'obtient de code avant minuit UTC.
+
 ### Adresse IP du client
 
 Les appelants dont Better Auth ne peut pas lire l'adresse IP partagent une seule limite de `perIpPerHour`, ce qui peut bloquer de vrais utilisateurs. Il lit l'adresse dans les en-têtes : sans proxy, n'importe qui peut donc aussi contourner la limite en falsifiant un en-tête. Placez l'application derrière un proxy qui le définit.
