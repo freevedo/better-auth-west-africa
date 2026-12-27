@@ -386,7 +386,7 @@ Le vocabulaire du projet est dans [GLOSSARY.md](GLOSSARY.md), les décisions son
 
 ## Versions
 
-Chaque fusion dans `main` lance la CI. Si elle réussit, une version est publiée quand les commits depuis le dernier tag le justifient : la version dans `package.json` et le fichier `CHANGELOG.md` sont mis à jour, puis le tag `vX.Y.Z` et une release GitHub sont créés. La version est ensuite publiée sur npm ; la mise en place et les nouvelles tentatives sont décrites dans [docs/npm-publishing.md](docs/npm-publishing.md) (en anglais).
+Chaque fusion dans `main` lance la CI. Si elle réussit, une version est publiée quand les commits depuis le dernier tag le justifient : la version dans `package.json` et le fichier `CHANGELOG.md` sont mis à jour, puis le tag `vX.Y.Z` et une release GitHub sont créés. Le commit de version est poussé sur `main` avec le secret `RELEASE_TOKEN`, un jeton à permissions fines (Contents : lecture et écriture) d’un administrateur du dépôt, qui doit figurer dans la liste de contournement du ruleset de `main` ; renouvelez-le avant son expiration. La version est ensuite publiée sur npm ; la mise en place et les nouvelles tentatives sont décrites dans [docs/npm-publishing.md](docs/npm-publishing.md) (en anglais).
 
 | Type de commit | Version |
 | --- | --- |
