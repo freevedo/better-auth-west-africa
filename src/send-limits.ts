@@ -90,6 +90,8 @@ function assertPeriodLimits(perNumber: PeriodLimit[]) {
   }
 }
 
+type ResolvedLimits = ReturnType<typeof resolveLimits>;
+
 export function assertCount(name: string, value: unknown) {
   if (!Number.isSafeInteger(value) || (value as number) < 1) {
     throw new Error(`${name} must be a whole number of at least 1`);
@@ -128,7 +130,7 @@ function ipBucket(ctx: GenericEndpointContext, auth: AuthContext): string | null
 export async function enforceSendLimits(
   ctx: GenericEndpointContext,
   phoneNumber: string,
-  limits: ReturnType<typeof resolveLimits>,
+  limits: ResolvedLimits,
   onDailyCapReached?: () => void | Promise<void>,
 ) {
   const auth = ctx.context;
@@ -138,10 +140,12 @@ export async function enforceSendLimits(
   const numberHash = await hash(phoneNumber);
 
   const uses: Use[] = [];
-  const use = async (key: string, max: number, windowMs: number) => {
+  // `reported` are the limits the caller has to wait out if this one refuses.
+  const use = async (key: string, max: number, windowMs: number, reported = [{ key, max }]) => {
     const counted = await countUse(adapter, { key, max, expiresAt: now + windowMs });
     if (counted) return void uses.push(counted);
-    const until = (await fullUntil(adapter, key, max)) ?? now;
+    const full = await Promise.all(reported.map((l) => fullUntil(adapter, l.key, l.max)));
+    const until = Math.max(now, ...full.map((time) => time ?? now));
     refuse("TOO_MANY_REQUESTS", LIMIT_ERROR_CODES.SEND_LIMIT_REACHED, until);
   };
 
@@ -156,11 +160,13 @@ export async function enforceSendLimits(
   const ip = ipBucket(ctx, auth);
   if (ip) await use(`ip:${await hash(ip)}`, limits.perIpPerHour, HOUR_MS);
   await use(cooldownKey, 1, limits.cooldownSeconds * 1000);
-  for (const { codes, seconds } of limits.perNumber) {
+  const periods = limits.perNumber.map(({ codes, seconds }) => ({
     // The hourly key has no suffix, so that upgrading keeps the counts already running.
-    const period = seconds === HOUR_S ? "" : `:${seconds}`;
-    await use(`number:${numberHash}${period}`, codes, seconds * 1000);
-  }
+    key: `number:${numberHash}${seconds === HOUR_S ? "" : `:${seconds}`}`,
+    max: codes,
+    windowMs: seconds * 1000,
+  }));
+  for (const { key, max, windowMs } of periods) await use(key, max, windowMs, periods);
 
   // Last, so only SMS about to be sent count. Never given back: a failed send may have been charged.
   const midnight = (Math.floor(now / DAY_MS) + 1) * DAY_MS;

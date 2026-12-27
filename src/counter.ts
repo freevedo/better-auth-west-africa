@@ -36,8 +36,10 @@ export async function countUse(
   { key, max, expiresAt }: { key: string; max: number; expiresAt: number },
 ): Promise<Use | null> {
   const byKey = { field: "key", value: key };
-  // A lost race (the row appears or expires between two steps) is settled by the next try.
-  for (let attempt = 0; attempt < 5; attempt++) {
+  let failure: unknown = new Error("Could not update an SMS counter");
+  // A lost race (the row appears, expires or is given back between two steps) is settled by a later
+  // try. Each refund can cost the other callers one more try, hence the generous number.
+  for (let attempt = 0; attempt < 20; attempt++) {
     const now = Date.now();
     const counted = await adapter.incrementOne<Row>({
       model: MODEL,
@@ -64,16 +66,17 @@ export async function countUse(
       await adapter.create({ model: MODEL, data: { key, count: 1, expiresAt } });
       return { key, count: 1, expiresAt };
     } catch (error) {
-      const exists = await adapter.findOne({ model: MODEL, where: [byKey] });
-      if (!exists) throw error;
+      // Usually another insert won. A refund may already have deleted its row, so always retry.
+      failure = error;
     }
   }
-  throw new Error("Could not update an SMS counter");
+  throw failure;
 }
 
 /**
  * Gives back one use, unless its window is gone. A window left empty is deleted, so that the next
- * use gets a full one and not what remains of this one.
+ * use gets a full one and not what remains of this one. Two overlapping refunds can leave a row at
+ * 0 until its window ends, which passes no limit; not the cooldown, as its max is 1.
  */
 export async function giveBackUse(adapter: Adapter, { key, expiresAt }: Use) {
   const sameWindow = [

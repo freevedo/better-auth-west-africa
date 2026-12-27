@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { countUse, giveBackUse } from "./counter.js";
 import { resolveLimits } from "./send-limits.js";
 import { SmsError } from "./sms-provider.js";
 import { setup } from "./test-setup.js";
@@ -80,6 +81,16 @@ describe("one phone number over periods the app chooses", () => {
 
     wait(86_400 - 1200);
     expect((await send("70123456")).status).toBe(200);
+  });
+
+  it("says to wait until every full period has room again", async () => {
+    const { send } = await setup({ limits: { perNumber } });
+    for (const pause of [60, 60, 600, 60, 60, 60]) {
+      expect((await send("70123456")).status).toBe(200);
+      wait(pause);
+    }
+    // Both periods are full: 10 minutes would not be enough, the day's 6 are used too.
+    expect((await send("70123456")).body).toMatchObject({ retryAfterSeconds: 86_400 - 900 });
   });
 
   const statuses = async (app: Awaited<ReturnType<typeof setup>>, sends: number) => {
@@ -333,6 +344,33 @@ describe("a failed send given back", () => {
       expect(delivered).toBeLessThanOrEqual(3);
     }
     expect(delivered).toBe(3);
+  });
+
+  // The cooldown stops parallel sends to one number at the plugin, so its counter is raced itself.
+  it("never lets new sends pass a number's limit while others are given back", async () => {
+    const { auth } = await setup();
+    const context = await auth.$context;
+    const adapter = context.adapter as unknown as Parameters<typeof countUse>[0];
+    const limit = { key: "number:raced", max: 3, expiresAt: NOON + 600_000 };
+    let held = 0;
+    let mostHeld = 0;
+    let refunds = 0;
+    const send = async (fails: boolean) => {
+      const use = await countUse(adapter, limit);
+      if (!use) return;
+      mostHeld = Math.max(mostHeld, ++held);
+      if (!fails) return;
+      await Promise.resolve();
+      held--;
+      refunds++;
+      await giveBackUse(adapter, use);
+    };
+    for (let round = 0; round < 5; round++) {
+      // Failing sends first, so their refunds overlap the new sends behind them.
+      await Promise.all(Array.from({ length: 12 }, (_, i) => send(i < 3 || i % 2 === 0)));
+    }
+    expect(refunds).toBeGreaterThan(3);
+    expect(mostHeld).toBe(3);
   });
 
   it("works for auth.api calls without a request or headers", async () => {
